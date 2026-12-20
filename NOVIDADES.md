@@ -1,0 +1,6 @@
+- Registro de atendimentos com forma de pagamento, nota fiscal e cálculo automático do valor líquido
+- Pagamentos "a receber", parciais e divididos em duas formas
+- Nova página Atendimentos com resumo do mês
+- Histórico completo das taxas da maquininha e das alíquotas de ISS
+- Nome da subpasta do backup configurável
+- Atualização automática do sistema

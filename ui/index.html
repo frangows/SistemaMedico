@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Consultório</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+  <!-- Tela cheia: assistente de primeiro uso e PIN -->
+  <div id="tela-cheia" hidden></div>
+
+  <!-- Aplicativo -->
+  <div id="app" hidden>
+    <aside class="lateral">
+      <div class="marca">
+        <span class="marca-icone" data-icone="estetoscopio"></span>
+        <div>
+          <div class="marca-nome" id="marca-nome">Consultório</div>
+          <div class="marca-sub" id="marca-sub"></div>
+        </div>
+      </div>
+      <nav class="menu">
+        <a href="#/inicio" data-rota="inicio"><span data-icone="casa"></span>Início</a>
+        <a href="#/atendimentos" data-rota="atendimentos"><span data-icone="agenda"></span>Atendimentos</a>
+        <a href="#/pacientes" data-rota="pacientes"><span data-icone="pessoas"></span>Pacientes</a>
+        <a href="#/config" data-rota="config"><span data-icone="ajustes"></span>Configurações</a>
+      </nav>
+      <div class="lateral-rodape">
+        <button class="aviso-atualizacao" id="btn-atualizacao" hidden></button>
+        <a href="#/config/backup" class="status-backup" id="status-backup"></a>
+        <button class="btn-fantasma largura-total" id="btn-bloquear">
+          <span data-icone="cadeado"></span>Bloquear
+        </button>
+      </div>
+    </aside>
+    <main id="conteudo" tabindex="-1"></main>
+  </div>
+
+  <div id="modais"></div>
+  <div id="avisos" aria-live="polite"></div>
+  <div id="impressao"></div>
+
+  <script src="icones.js"></script>
+  <script src="app.js"></script>
+  <script src="atendimentos.js"></script>
+</body>
+</html>

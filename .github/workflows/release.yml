@@ -1,0 +1,44 @@
+# Publica uma versão nova quando você envia uma tag "v*":
+#   1. altere VERSAO em app/version.py (ex.: "0.3.0") e escreva as novidades em NOVIDADES.md
+#   2. git commit -am "Versão 0.3.0" && git tag v0.3.0 && git push && git push --tags
+# O GitHub compila no Windows e cria a Release com o .zip e o .sha256.
+# O sistema da médica encontra a versão nova sozinho.
+name: Publicar versão
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Conferir versão e repositório
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path app/version.py -Pattern '^VERSAO = "(.+)"').Matches[0].Groups[1].Value
+          if ("v$v" -ne "${{ github.ref_name }}") { throw "A tag ${{ github.ref_name }} não bate com VERSAO = $v em app/version.py" }
+          $repo = (Select-String -Path app/version.py -Pattern '^REPO_GITHUB = "(.+)"').Matches[0].Groups[1].Value
+          if ($repo -ne "${{ github.repository }}") { throw "REPO_GITHUB ($repo) deve ser ${{ github.repository }}" }
+
+      - name: Gerar executável
+        shell: cmd
+        run: build.bat
+
+      - name: Publicar Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Versão ${{ github.ref_name }}
+          body_path: NOVIDADES.md
+          files: |
+            dist/Consultorio_v*.zip
+            dist/Consultorio_v*.zip.sha256
