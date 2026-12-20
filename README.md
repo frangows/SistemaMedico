@@ -91,12 +91,17 @@ Situações de um atendimento: **Pago**, **Parcial** (falta parte), **A receber*
 
 **No computador da médica:** ao abrir, o sistema consulta a última Release (no
 máximo a cada 6 h). Havendo versão nova, aparece um aviso no Início e no menu.
-Em "Atualizar agora": baixa o .zip → confere o SHA-256 → faz backup → fecha →
-um script PowerShell troca `Consultorio.exe` e `_internal\` → reabre já na versão
-nova, que atualiza o banco sozinha. A versão anterior fica em
-`dados\atualizacao\anterior\` e, se a troca falhar, ela é recolocada
-automaticamente. `dados\` e `backups_locais\` nunca são tocados.
-Registro da troca: `logs\atualizacao.log`.
+Em "Atualizar agora": baixa o .zip → confere o SHA-256 → faz backup → abre o
+`Consultorio.exe` **novo** em modo instalador e fecha. O instalador espera o
+programa antigo fechar, troca `Consultorio.exe` e `_internal\` e reabre o sistema
+já na versão nova, que atualiza o banco sozinha. A versão anterior fica em
+`dados\atualizacao\anterior\` e, se a troca falhar, é recolocada
+automaticamente. `dados\`, `backups_locais\` e `logs\` nunca são tocados.
+Registro passo a passo: `logs\atualizacao.log`.
+
+> Até a 0.2.1 a troca era feita por um script PowerShell que não chegou a rodar no
+> Windows; quem estiver na 0.2.0/0.2.1 precisa instalar a 0.2.2 manualmente
+> (substituir `Consultorio.exe` e `_internal\` pelos do .zip, mantendo `dados\`).
 
 **Primeiro teste recomendado** (numa pasta de teste, não na da médica):
 gere e use a 0.2.0 com o `REPO_GITHUB` certo, publique uma 0.2.1 com uma mudança
@@ -140,6 +145,7 @@ python dev_server.py           # abre a interface no navegador:
                                # http://localhost:8765/index.html?dev=1
 python tests/test_backend.py   # regras, backup, restauração, chave de recuperação
 python tests/test_atualizacao.py  # download/verificação da atualização (GitHub falso local)
+python tests/test_instalador.py   # troca de arquivos, espera do processo e volta da versão
 python tests/test_e2e.py       # percorre a interface no Chrome (precisa de playwright)
 ```
 
@@ -154,7 +160,8 @@ dev_server.py      servidor para testar a interface no navegador
 app/api.py         funções chamadas pela interface
 app/db.py          banco e regras (pacientes, taxas, ISS)
 app/backup.py      backup criptografado, chave de recuperação, restauração
-app/atualizacao.py atualização pelo GitHub Releases (download, SHA-256, troca)
+app/atualizacao.py atualização pelo GitHub Releases (verificação, download, SHA-256)
+app/instalador.py  troca dos arquivos, executada pelo Consultorio.exe novo
 app/nuvem.py       estado de sincronização do OneDrive (Cloud Files API do Windows)
 app/security.py    hash do PIN
 ui/                index.html, estilo.css, app.js, icones.js

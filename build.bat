@@ -19,6 +19,7 @@ pip install -r requirements.txt || goto :erro
 echo Rodando testes...
 python tests\test_backend.py || goto :erro
 python tests\test_atualizacao.py || goto :erro
+python tests\test_instalador.py || goto :erro
 
 for /f "tokens=2 delims==" %%v in ('findstr /b "VERSAO" app\version.py') do set VERSAO=%%~v
 set VERSAO=%VERSAO: =%

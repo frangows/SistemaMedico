@@ -53,6 +53,9 @@ def mensagem_erro(texto: str) -> None:
 
 
 def main() -> int:
+    if "--aplicar-atualizacao" in sys.argv:  # este é o executável NOVO instalando a si mesmo
+        from app.instalador import executar
+        return executar(sys.argv)
     if not paths.pasta_gravavel():
         mensagem_erro(f"Sem permissão para gravar em:\n{paths.BASE}\n\n"
                       "Coloque a pasta do sistema em Documentos ou na Área de Trabalho.")

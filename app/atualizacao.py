@@ -6,11 +6,10 @@ Fluxo:
         Consultorio_vX.Y.Z.zip
         Consultorio_vX.Y.Z.zip.sha256
  2. baixar(): baixa o .zip para dados/atualizacao/, confere o SHA-256 e extrai.
- 3. aplicar(): grava um script PowerShell, inicia o script e o programa fecha.
-    O script espera o programa fechar, move a versão atual (Consultorio.exe e
-    _internal) para dados/atualizacao/anterior/, coloca a nova no lugar e reabre.
-    Se algo falhar, devolve a versão anterior. As pastas dados/ e backups_locais/
-    nunca são tocadas.
+ 3. aplicar(): inicia o Consultorio.exe NOVO (já extraído) em modo instalador
+    e o programa atual fecha. O instalador (app/instalador.py) espera o antigo
+    fechar, troca Consultorio.exe e _internal/, reabre e registra tudo em
+    logs/atualizacao.log. Se algo falhar, devolve a versão anterior.
 """
 from __future__ import annotations
 
@@ -20,7 +19,6 @@ import logging
 import os
 import re
 import shutil
-import subprocess
 import sys
 import urllib.error
 import urllib.request
@@ -147,64 +145,23 @@ def _achar_raiz(pasta: str) -> str | None:
     return None
 
 
-SCRIPT = r"""
-param([int]$ProcId, [string]$App, [string]$Nova, [string]$Log)
-$ErrorActionPreference = 'Stop'
-function Registrar($m) { Add-Content -LiteralPath $Log -Encoding UTF8 -Value ("{0:yyyy-MM-dd HH:mm:ss} {1}" -f (Get-Date), $m) }
-function Mover($de, $para) {
-  for ($t = 1; $t -le 10; $t++) {
-    try { Move-Item -LiteralPath $de -Destination $para -Force; return }
-    catch { if ($t -eq 10) { throw }; Start-Sleep -Milliseconds 700 }
-  }
-}
-$ant = Join-Path $App 'dados\atualizacao\anterior'
-try {
-  Registrar "Aguardando o sistema fechar (processo $ProcId)"
-  $p = Get-Process -Id $ProcId -ErrorAction SilentlyContinue
-  if ($p -and -not $p.WaitForExit(90000)) { throw 'O sistema nao fechou a tempo.' }
-  Start-Sleep -Milliseconds 1200
-  if (Test-Path -LiteralPath $ant) { Remove-Item -LiteralPath $ant -Recurse -Force }
-  New-Item -ItemType Directory -Path $ant -Force | Out-Null
-  $itens = @(Get-ChildItem -LiteralPath $Nova -Force)
-  $movidos = @()
-  try {
-    foreach ($i in $itens) {
-      $atual = Join-Path $App $i.Name
-      if (Test-Path -LiteralPath $atual) { Mover $atual $ant; $movidos += $i.Name }
-    }
-    foreach ($i in $itens) { Mover $i.FullName $App }
-    Registrar 'Atualizacao aplicada com sucesso.'
-  } catch {
-    Registrar "Falha ao trocar arquivos: $_ . Restaurando a versao anterior."
-    foreach ($i in $itens) {
-      $novo = Join-Path $App $i.Name
-      if (($movidos -contains $i.Name) -and (Test-Path -LiteralPath $novo)) { Remove-Item -LiteralPath $novo -Recurse -Force }
-    }
-    foreach ($n in $movidos) { Mover (Join-Path $ant $n) $App }
-    throw
-  }
-} catch {
-  Registrar "ERRO: $_"
-}
-Start-Process -FilePath (Join-Path $App 'Consultorio.exe') -WorkingDirectory $App
-"""
-
-
 def aplicar(pasta_nova: str) -> None:
-    """Inicia o script de troca. Quem chama deve fechar o programa em seguida."""
+    """Inicia o Consultorio.exe NOVO em modo instalador. Quem chama deve fechar o
+    programa logo em seguida: o instalador espera este processo terminar."""
+    from .instalador import Registro, iniciar_desanexado
     if not disponivel():
         raise ErroAtualizacao("A instalação automática só funciona no executável do Windows.")
-    app = paths.BASE
-    script = os.path.join(PASTA, "atualizar.ps1")
-    with open(script, "w", encoding="utf-8-sig") as f:  # BOM: PowerShell lê acentos corretamente
-        f.write(SCRIPT)
-    log_arq = os.path.join(paths.PASTA_LOGS, "atualizacao.log")
-    flags = 0x00000008 | 0x00000200 | 0x08000000  # DETACHED | NEW_PROCESS_GROUP | NO_WINDOW
-    subprocess.Popen(
-        ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
-         "-File", script, "-ProcId", str(os.getpid()), "-App", app, "-Nova", pasta_nova, "-Log", log_arq],
-        creationflags=flags, close_fds=True, cwd=PASTA,
-        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    exe_novo = os.path.join(pasta_nova, NOME_EXE)
+    if not os.path.isfile(exe_novo):
+        raise ErroAtualizacao("Pacote da atualização incompleto.")
+    reg = Registro(paths.BASE)
+    reg(f"Iniciando o instalador da versão nova: {exe_novo}")
+    try:
+        iniciar_desanexado([exe_novo, "--aplicar-atualizacao", "--app", paths.BASE,
+                            "--pid", str(os.getpid())], pasta_nova)
+    except OSError as e:
+        reg(f"ERRO ao iniciar o instalador: {e!r}")
+        raise ErroAtualizacao(f"Não foi possível iniciar a atualização ({e}).")
     log.info("Atualização iniciada a partir de %s", pasta_nova)
 
 

@@ -1,3 +1,2 @@
-- Backup automático logo depois de cada alteração (no máximo um a cada 5 minutos), além do backup ao fechar e do backup diário
-- Os backups das últimas 24 horas ficam todos guardados
-- O sistema confere se o OneDrive realmente enviou o backup para a nuvem e avisa se o envio estiver parado
+- Correção da atualização automática: agora o sistema se atualiza e abre sozinho na versão nova
+- Registro detalhado de cada atualização em logs\atualizacao.log
