@@ -30,6 +30,11 @@ jobs:
           $repo = (Select-String -Path app/version.py -Pattern '^REPO_GITHUB = "(.+)"').Matches[0].Groups[1].Value
           if ($repo -ne "${{ github.repository }}") { throw "REPO_GITHUB ($repo) deve ser ${{ github.repository }}" }
 
+      - name: Nome da versão
+        id: nome
+        shell: pwsh
+        run: '"versao=" + "${{ github.ref_name }}".TrimStart("v") >> $env:GITHUB_OUTPUT'
+
       - name: Gerar executável
         shell: cmd
         run: build.bat
@@ -37,7 +42,7 @@ jobs:
       - name: Publicar Release
         uses: softprops/action-gh-release@v2
         with:
-          name: Versão ${{ github.ref_name }}
+          name: Versão ${{ steps.nome.outputs.versao }}
           body_path: NOVIDADES.md
           files: |
             dist/Consultorio_v*.zip

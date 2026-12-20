@@ -1,2 +1,1 @@
-- Correção da atualização automática: agora o sistema se atualiza e abre sozinho na versão nova
-- Registro detalhado de cada atualização em logs\atualizacao.log
+- Pequenos ajustes internos (versão de teste da atualização automática)

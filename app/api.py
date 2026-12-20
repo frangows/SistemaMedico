@@ -167,7 +167,8 @@ class Api:
         if not self._janela:
             return None
         import webview
-        r = self._janela.create_file_dialog(webview.FOLDER_DIALOG)
+        tipo = getattr(getattr(webview, "FileDialog", None), "FOLDER", None) or webview.FOLDER_DIALOG
+        r = self._janela.create_file_dialog(tipo)
         return r[0] if r else None
 
     @endpoint(publico=True)
@@ -178,7 +179,8 @@ class Api:
         inicial = os.path.join(self._db.get("pasta_nuvem"), self._subpasta())
         if not os.path.isdir(inicial):
             inicial = paths.PASTA_BACKUPS
-        r = self._janela.create_file_dialog(webview.OPEN_DIALOG, directory=inicial,
+        tipo = getattr(getattr(webview, "FileDialog", None), "OPEN", None) or webview.OPEN_DIALOG
+        r = self._janela.create_file_dialog(tipo, directory=inicial,
                                             file_types=("Backup do consultório (*.cbk)",))
         return r[0] if r else None
 
