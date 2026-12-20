@@ -167,7 +167,13 @@ class Banco:
         self.con.commit()
 
     def marcar_alteracao(self) -> None:
+        """Registra que os dados mudaram (o backup automático usa isso)."""
+        self.con.execute("INSERT INTO config(chave,valor) VALUES('seq_alteracao','1') ON CONFLICT(chave) "
+                         "DO UPDATE SET valor=CAST(valor AS INTEGER)+1")
         self.set("ultima_alteracao", agora())
+
+    def alterado_desde_backup(self) -> bool:
+        return int(self.get("seq_alteracao", "0") or 0) > int(self.get("seq_backup", "0") or 0)
 
     # ---------------------------------------------------- taxas maquininha
     def formas(self) -> list[str]:

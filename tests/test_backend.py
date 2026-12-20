@@ -188,9 +188,47 @@ def test_retencao():
     for h in range(0, 24 * 400, 6):
         d = ini - timedelta(hours=h)
         open(os.path.join(pasta, f"consultorio_{d:%Y%m%d_%H%M%S}.cbk"), "w").close()
-    backup.aplicar_retencao(pasta)
+    backup.aplicar_retencao(pasta, agora_=ini)
     r = backup.listar_backups(pasta)
-    assert 12 <= len(r) <= 23 and r[0][0] == ini
+    recentes = [d for d, _ in r if d >= ini - timedelta(hours=24)]
+    assert len(recentes) == 5  # tudo das últimas 24 h (a cada 6 h)
+    assert 16 <= len(r) <= 28 and r[0][0] == ini and r[-1][0] < ini - timedelta(days=300)
+
+
+def test_backup_apos_alteracao():
+    from app import api as api_mod
+    paths.garantir_pastas()
+    api = nova_api()
+    configurar(api, tempfile.mkdtemp())   # já faz o backup inicial
+    b = api._db
+    agora_ = datetime.now()
+    assert not api.precisa_backup(agora_)                       # nada mudou
+    ok(api.paciente_salvar({"nome": "Novo"}))
+    assert not api.precisa_backup(agora_ + timedelta(seconds=30))   # espera agrupar
+    assert not api.precisa_backup(agora_ + timedelta(seconds=120))  # < 5 min do último backup
+    assert api.precisa_backup(agora_ + timedelta(minutes=6))
+    api._fazer_backup()
+    assert not b.alterado_desde_backup()
+    assert not api.precisa_backup(agora_ + timedelta(minutes=7))
+    assert api.precisa_backup(agora_ + timedelta(hours=25))        # pelo menos um por dia
+    # alteração no mesmo segundo do backup não se perde
+    ok(api.paciente_salvar({"nome": "Outro"}))
+    b.set("ultimo_backup", b.get("ultima_alteracao"))
+    assert b.alterado_desde_backup()
+    # status da nuvem (simulado)
+    orig = api_mod.nuvem.estado_arquivo
+    try:
+        api_mod.nuvem.estado_arquivo = lambda p: "pendente"
+        st = ok(api.backup_status())
+        assert st["nivel"] == "enviando" and st["nuvem"] == "pendente"
+        api_mod.nuvem.estado_arquivo = lambda p: "na_nuvem"
+        st = ok(api.backup_status())
+        assert st["nivel"] == "ok" and st["confirmado_em"] and "confirmado" in st["mensagem"]
+        api_mod.nuvem.estado_arquivo = lambda p: "nao_verificavel"
+        assert ok(api.backup_status())["nivel"] == "ok"
+    finally:
+        api_mod.nuvem.estado_arquivo = orig
+    api.ao_fechar()
 
 
 if __name__ == "__main__":

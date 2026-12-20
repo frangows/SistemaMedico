@@ -299,12 +299,15 @@ async function rota() {
 
 async function atualizarStatusBackup(status) {
   try {
-    const s = status || (await chamar('inicio')).backup;
+    const s = status || await chamar('backup_status');
     const el = $('#status-backup');
+    const txt = { ok: s.nuvem === 'na_nuvem' ? 'Backup na nuvem' : 'Backup em dia', enviando: 'Enviando backup…', alerta: 'Verificar backup' }[s.nivel];
     el.className = 'status-backup ' + s.nivel;
-    el.innerHTML = `${icone(s.nivel === 'ok' ? 'nuvem' : 'alerta')}<span>${esc(s.nivel === 'ok' ? 'Backup em dia' : 'Verificar backup')}</span>`;
+    el.title = s.mensagem;
+    el.innerHTML = `${icone(s.nivel === 'alerta' ? 'alerta' : s.nivel === 'enviando' ? 'relogio' : 'nuvem')}<span>${esc(txt)}</span>`;
   } catch { }
 }
+setInterval(() => { if (!$('#app').hidden) atualizarStatusBackup(); }, 60000);
 
 /* =====================================================================
    PIN
@@ -627,7 +630,7 @@ async function paginaInicio() {
           <button class="btn" id="i-atend">${icone('mais')} Novo atendimento</button>
         </div>
       </div>
-      ${d.backup.nivel !== 'ok' ? `<div class="faixa alerta" style="margin-bottom:20px">${icone('alerta')}<span>${esc(d.backup.mensagem)}</span><a class="btn-sec" href="#/config/backup">Resolver</a></div>` : ''}
+      ${d.backup.nivel === 'alerta' ? `<div class="faixa alerta" style="margin-bottom:20px">${icone('alerta')}<span>${esc(d.backup.mensagem)}</span><a class="btn-sec" href="#/config/backup">Resolver</a></div>` : ''}
       ${novaVersao ? `<div class="faixa info" style="margin-bottom:20px">${icone('estrela')}<span>Nova versão <b>${esc(novaVersao.versao)}</b> do sistema disponível.</span><button class="btn-sec" id="i-atualizar">Ver novidades</button></div>` : ''}
       <div class="busca-grande" style="margin-bottom:24px">
         ${icone('busca')}
@@ -954,9 +957,15 @@ async function paginaConfig(ancora) {
       </div>
 
       <div class="secao" id="sec-backup">
-        <div class="secao-info"><h2>${icone('nuvem')} Backup</h2><p>Feito automaticamente todo dia e ao fechar o sistema. Guardamos os últimos 7 dias, 4 semanas e 12 meses.</p></div>
+        <div class="secao-info"><h2>${icone('nuvem')} Backup</h2><p>Feito automaticamente cerca de 1 minuto e meio depois de cada alteração, ao fechar o sistema e pelo menos uma vez por dia. Guardamos tudo das últimas 24 horas e um backup por dia (7 dias), por semana (4 semanas) e por mês (12 meses).</p></div>
         <div class="secao-corpo">
-          <div class="faixa ${s.nivel}" id="c-bk-status">${icone(s.nivel === 'ok' ? 'ok' : 'alerta')}<span>${esc(s.mensagem)}${s.ultimo ? ` · último: ${relativo(s.ultimo)}` : ''}</span></div>
+          <div class="faixa ${s.nivel === 'enviando' ? 'info' : s.nivel}" id="c-bk-status">${icone(s.nivel === 'ok' ? 'ok' : s.nivel === 'enviando' ? 'relogio' : 'alerta')}<span>${esc(s.mensagem)}</span>
+            <button class="btn-sec" id="c-bk-atualizar" title="Conferir de novo">${icone('restaurar')}</button></div>
+          <div class="dados" style="padding:16px 0 0;grid-template-columns:repeat(3,1fr)">
+            <div class="dado"><div class="rotulo">Último backup</div><div class="valor ${s.ultimo ? '' : 'vazio'}">${s.ultimo ? relativo(s.ultimo) : 'Nunca'}</div></div>
+            <div class="dado"><div class="rotulo">Confirmado na nuvem</div><div class="valor ${s.confirmado_em ? '' : 'vazio'}">${s.nuvem === 'nao_verificavel' ? '<span class="fraco">Não verificável nesta pasta</span>' : s.confirmado_em ? relativo(s.confirmado_em) : 'Ainda não'}</div></div>
+            <div class="dado"><div class="rotulo">Frequência</div><div class="valor">Após cada alteração</div></div>
+          </div>
           <div class="dado" style="margin-top:16px"><div class="rotulo">Os backups vão para</div>
             <div class="valor ${c.pasta_nuvem ? '' : 'vazio'}" style="word-break:break-all">${icone('pasta')}${esc(s.destino || 'Nenhuma pasta na nuvem — só neste computador')}</div></div>
           <div class="linha-acoes">
@@ -1034,6 +1043,7 @@ async function paginaConfig(ancora) {
     } catch (er) { erroAviso(er); e.currentTarget.disabled = false; }
   };
   $('#c-bk-pasta').onclick = () => modalPastaBackup(c);
+  $('#c-bk-atualizar').onclick = () => paginaConfig('backup');
   $('#c-bk-rest').onclick = modalRestaurar;
   $('#c-tx-mudar').onclick = () => modalTaxas(t);
   $('#c-tx-hist').onclick = () => modalHistoricoTaxas(c.historico_taxas);

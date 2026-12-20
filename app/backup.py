@@ -10,6 +10,9 @@ Como funciona (sem senha extra para a médica decorar):
   • Restaurar NESTE computador: automático. Em OUTRO computador: pede a chave
     de recuperação.
 
+Frequência: um backup logo após cada alteração (agrupando as feitas em sequência,
+no máximo um a cada 5 minutos) e pelo menos um por dia.
+
 Formato do arquivo .cbk:
   b"CBK2" | id da chave (8) | sal (16) | tamanho (4) | chave trancada | dados (Fernet)
 """
@@ -25,7 +28,7 @@ import sqlite3
 import struct
 import tempfile
 import zipfile
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from cryptography.fernet import Fernet, InvalidToken
 from cryptography.hazmat.primitives import hashes
@@ -185,10 +188,13 @@ def listar_backups(pasta: str) -> list[tuple[datetime, str]]:
     return sorted(itens, reverse=True)
 
 
-def aplicar_retencao(pasta: str, diarios: int = 7, semanais: int = 4, mensais: int = 12) -> list[str]:
-    """Mantém o mais recente de cada um dos últimos 7 dias, 4 semanas e 12 meses."""
+def aplicar_retencao(pasta: str, diarios: int = 7, semanais: int = 4, mensais: int = 12,
+                     horas_recentes: int = 24, agora_: datetime | None = None) -> list[str]:
+    """Mantém TODOS os backups das últimas 24 h e, antes disso, o mais recente de
+    cada um dos últimos 7 dias, 4 semanas e 12 meses."""
     itens = listar_backups(pasta)
-    manter: set[str] = set()
+    limite = (agora_ or datetime.now()) - timedelta(hours=horas_recentes)
+    manter: set[str] = {p for d, p in itens if d >= limite}
     for chave, limite in ((lambda d: d.date(), diarios),
                           (lambda d: d.isocalendar()[:2], semanais),
                           (lambda d: (d.year, d.month), mensais)):

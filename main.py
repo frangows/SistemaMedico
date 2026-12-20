@@ -73,7 +73,9 @@ def main() -> int:
     parar = threading.Event()
 
     def backup_periodico():
-        while not parar.wait(30 * 60):
+        # confere a cada 20 s: backup ~90 s depois da última alteração
+        # (no máximo um a cada 5 min) e pelo menos um por dia
+        while not parar.wait(20):
             api.backup_automatico()
 
     def ao_iniciar():

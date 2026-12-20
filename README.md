@@ -55,10 +55,16 @@ Situações de um atendimento: **Pago**, **Parcial** (falta parte), **A receber*
 
 ## Backup e chave de recuperação
 
-- Automático ao fechar (se algo mudou) e uma vez por dia com o sistema aberto.
+- Automático **~90 s depois de cada alteração** (alterações seguidas viram um backup só,
+  no máximo um a cada 5 min), ao fechar o sistema e pelo menos uma vez por dia.
+- **Confirmação de envio:** no OneDrive (Windows 10/11), o sistema lê o mesmo estado
+  de sincronização que o Explorer mostra (check verde) e indica "confirmado na
+  nuvem", "enviando" ou avisa se o OneDrive não enviar em 30 min. Em pastas comuns
+  ou no Google Drive o envio não é verificável (o backup só é gravado na pasta).
 - Arquivo criptografado (`.cbk`) em `backups_locais/` e em
   `<pasta da nuvem>\<subpasta>\` — a subpasta tem nome configurável (padrão
-  "Consultorio Backup"). Mantém 7 diários, 4 semanais e 12 mensais.
+  "Consultorio Backup"). Mantém **tudo das últimas 24 h** e, antes disso, 7 diários,
+  4 semanais e 12 mensais.
 - A médica **não precisa de senha extra**: o backup usa uma chave guardada neste
   computador. Para abrir o backup em **outro** computador é pedida a
   **chave de recuperação** (XXXX-XXXX-XXXX-XXXX-XXXX), impressa no primeiro uso e
@@ -149,6 +155,7 @@ app/api.py         funções chamadas pela interface
 app/db.py          banco e regras (pacientes, taxas, ISS)
 app/backup.py      backup criptografado, chave de recuperação, restauração
 app/atualizacao.py atualização pelo GitHub Releases (download, SHA-256, troca)
+app/nuvem.py       estado de sincronização do OneDrive (Cloud Files API do Windows)
 app/security.py    hash do PIN
 ui/                index.html, estilo.css, app.js, icones.js
 ```

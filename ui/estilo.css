@@ -71,6 +71,7 @@ a { color: var(--primaria); text-decoration: none; }
 .status-backup .ico { width: 16px; height: 16px; }
 .status-backup.ok .ico { color: var(--sucesso); }
 .status-backup.alerta { background: var(--atencao-suave); color: var(--atencao); }
+.status-backup.enviando .ico { color: var(--primaria); }
 
 main { flex: 1; overflow-y: auto; outline: none; }
 .pagina { max-width: 1080px; margin: 0 auto; padding: 32px 40px 60px; }
@@ -198,6 +199,7 @@ a.numero:hover { border-color: var(--borda-forte); }
 .faixa.ok { background: var(--sucesso-suave); color: var(--sucesso); }
 .faixa.perigo { background: var(--perigo-suave); color: var(--perigo); }
 .faixa .btn-sec { margin-left: auto; height: 34px; }
+.faixa .btn-sec:only-of-type:has(.ico:only-child) { width: 34px; padding: 0; }
 
 .tempo { list-style: none; margin: 0; padding: 16px 22px 22px; }
 .tempo li { position: relative; padding: 0 0 18px 28px; }

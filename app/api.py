@@ -12,12 +12,22 @@ import threading
 import webbrowser
 from datetime import datetime
 
-from . import atualizacao, backup, paths, security
+from . import atualizacao, backup, nuvem, paths, security
 from .db import INTERVALO_PADRAO, VIGENCIA_INICIAL, Banco, DuplicadoErro, agora, hoje, so_digitos
 from .version import VERSAO
 
 log = logging.getLogger(__name__)
-HORAS_ENTRE_BACKUPS = 24
+HORAS_ENTRE_BACKUPS = 24          # pelo menos um backup por dia
+ESPERA_APOS_ALTERACAO = 90        # s sem novas alterações antes de fazer o backup
+MINIMO_ENTRE_BACKUPS = 5 * 60     # s entre dois backups seguidos
+ALERTA_ENVIO_MIN = 30             # min sem o OneDrive confirmar o envio → alerta
+
+
+def _dt(texto: str) -> datetime | None:
+    try:
+        return datetime.strptime(texto, "%Y-%m-%d %H:%M:%S")
+    except (TypeError, ValueError):
+        return None
 
 
 def endpoint(publico: bool = False):
@@ -460,28 +470,59 @@ class Api:
         ult = self._db.get("ultimo_backup")
         pasta = self._db.get("pasta_nuvem")
         erro = self._db.get("ultimo_backup_erro")
-        dias = None
-        if ult:
-            dias = (datetime.now() - datetime.strptime(ult, "%Y-%m-%d %H:%M:%S")).days
+        destino = os.path.join(pasta, self._subpasta()) if pasta else ""
+        agora_ = datetime.now()
+        dt_ult = _dt(ult)
+        dias = (agora_ - dt_ult).days if dt_ult else None
+        nuvem_estado, confirmado = "nao_verificavel", None
+        minutos_pendente = 0
+        if pasta and not erro and destino:
+            arquivos = backup.listar_backups(destino)
+            if arquivos:
+                nuvem_estado = nuvem.estado_arquivo(arquivos[0][1])
+                if nuvem_estado == "na_nuvem":
+                    confirmado = arquivos[0][0]
+                elif nuvem_estado == "pendente":
+                    minutos_pendente = int((agora_ - arquivos[0][0]).total_seconds() // 60)
+                    for d, p in arquivos[1:6]:  # último backup já confirmado na nuvem
+                        if nuvem.estado_arquivo(p) == "na_nuvem":
+                            confirmado = d
+                            break
         if not pasta:
             nivel, msg = "alerta", "Backup só neste computador. Escolha uma pasta na nuvem."
         elif erro:
-            nivel, msg = "alerta", "O último backup não chegou à nuvem."
+            nivel, msg = "alerta", "O último backup não chegou à pasta da nuvem."
         elif not ult:
             nivel, msg = "alerta", "Nenhum backup feito ainda."
         elif dias >= 2:
             nivel, msg = "alerta", f"Último backup há {dias} dias."
+        elif nuvem_estado == "pendente" and minutos_pendente >= ALERTA_ENVIO_MIN:
+            nivel = "alerta"
+            msg = (f"O OneDrive ainda não enviou o backup de {minutos_pendente // 60}h{minutos_pendente % 60:02d} atrás. "
+                   if minutos_pendente >= 60 else
+                   f"O OneDrive ainda não enviou o backup de {minutos_pendente} minutos atrás. ")
+            msg += "Confira se o OneDrive está aberto, conectado e com espaço."
+        elif nuvem_estado == "pendente":
+            nivel, msg = "enviando", "Enviando o último backup para a nuvem…"
+        elif nuvem_estado == "na_nuvem":
+            nivel, msg = "ok", "Backup em dia e confirmado na nuvem"
         else:
-            nivel, msg = "ok", "Backup em dia"
+            nivel, msg = "ok", "Backup em dia (gravado na pasta da nuvem)"
         return {"nivel": nivel, "mensagem": msg, "ultimo": ult, "erro": erro, "pasta": pasta,
-                "subpasta": self._subpasta(),
-                "destino": os.path.join(pasta, self._subpasta()) if pasta else ""}
+                "subpasta": self._subpasta(), "destino": destino, "nuvem": nuvem_estado,
+                "confirmado_em": confirmado.strftime("%Y-%m-%d %H:%M:%S") if confirmado else None}
+
+    @endpoint()
+    def backup_status(self):
+        return self._status_backup()
 
     def _fazer_backup(self) -> dict:
+        seq = self._db.get("seq_alteracao", "0")  # alterações até aqui entram neste backup
         res = backup.gerar_backup(self._db.con, self._db.get("chave_dados"),
                                   self._db.get("chave_recuperacao"), self._db.get("pasta_nuvem"),
                                   self._subpasta())
         self._db.set("ultimo_backup", agora())
+        self._db.set("seq_backup", seq)
         self._db.set("ultimo_backup_erro", res["erro_nuvem"] or "")
         if res["erro_nuvem"]:
             log.warning("Backup sem nuvem: %s", res["erro_nuvem"])
@@ -535,13 +576,24 @@ class Api:
         return {"avisos": avisos, "pacientes": self._db.contar_pacientes()["ativos"]}
 
     # ---------------------------------------------- chamados pelo main.py
+    def precisa_backup(self, agora_: datetime | None = None) -> bool:
+        """Backup logo após alterações (agrupadas) e pelo menos um por dia."""
+        agora_ = agora_ or datetime.now()
+        ult = _dt(self._db.get("ultimo_backup"))
+        if not ult:
+            return True
+        desde_backup = (agora_ - ult).total_seconds()
+        if desde_backup >= HORAS_ENTRE_BACKUPS * 3600:
+            return True
+        if self._db.alterado_desde_backup():
+            alt = _dt(self._db.get("ultima_alteracao")) or ult
+            return ((agora_ - alt).total_seconds() >= ESPERA_APOS_ALTERACAO
+                    and desde_backup >= MINIMO_ENTRE_BACKUPS)
+        return False
+
     def backup_automatico(self) -> None:
         with self._trava:
-            if self._db.get("configurado") != "1":
-                return
-            ult = self._db.get("ultimo_backup")
-            if ult and (datetime.now() - datetime.strptime(ult, "%Y-%m-%d %H:%M:%S")
-                        ).total_seconds() < HORAS_ENTRE_BACKUPS * 3600:
+            if self._db.get("configurado") != "1" or not self.precisa_backup():
                 return
             try:
                 self._fazer_backup()
@@ -552,8 +604,7 @@ class Api:
         with self._trava:
             try:
                 if self._db.get("configurado") == "1":
-                    alt, ult = self._db.get("ultima_alteracao"), self._db.get("ultimo_backup")
-                    if alt and (not ult or alt > ult):
+                    if self._db.alterado_desde_backup() or not self._db.get("ultimo_backup"):
                         self._fazer_backup()
             except Exception:
                 log.exception("Backup ao fechar falhou")

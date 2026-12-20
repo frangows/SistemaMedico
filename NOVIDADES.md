@@ -1,6 +1,3 @@
-- Registro de atendimentos com forma de pagamento, nota fiscal e cálculo automático do valor líquido
-- Pagamentos "a receber", parciais e divididos em duas formas
-- Nova página Atendimentos com resumo do mês
-- Histórico completo das taxas da maquininha e das alíquotas de ISS
-- Nome da subpasta do backup configurável
-- Atualização automática do sistema
+- Backup automático logo depois de cada alteração (no máximo um a cada 5 minutos), além do backup ao fechar e do backup diário
+- Os backups das últimas 24 horas ficam todos guardados
+- O sistema confere se o OneDrive realmente enviou o backup para a nuvem e avisa se o envio estiver parado
