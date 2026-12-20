@@ -1,1 +1,2 @@
-- Correção da confirmação de envio do backup ao OneDrive
+- A confirmação de envio do backup agora usa a mesma informação do Explorer (check verde do OneDrive)
+- O backup é copiado pronto para a pasta do OneDrive, evitando processamento extra

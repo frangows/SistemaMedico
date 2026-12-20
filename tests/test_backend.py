@@ -197,6 +197,7 @@ def test_nuvem_regras():
         arq = os.path.join(tempfile.mkdtemp(), "teste.cbk")
         open(arq, "wb").write(b"x")
         assert nuvem.estado_arquivo(arq) == "nao_verificavel"
+        assert nuvem.propriedade_shell(arq) in (None, 0), nuvem.propriedade_shell(arq)
         d = nuvem.diagnostico(arq)
         assert "cf=" in d and "erro=" not in d.split("pasta")[0], d
         print("   diagnóstico Windows:", d)

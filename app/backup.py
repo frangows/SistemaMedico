@@ -165,7 +165,9 @@ def gerar_backup(con: sqlite3.Connection, chave_dados: str, chave_recuperacao: s
             dest_dir = os.path.join(pasta_nuvem, validar_subpasta(subpasta))
             os.makedirs(dest_dir, exist_ok=True)
             dest = os.path.join(dest_dir, nome)
-            _gravar_atomico(dest, conteudo)
+            # copia o arquivo já pronto de uma vez (sem arquivo temporário renomeado
+            # dentro da pasta sincronizada, que fazia o OneDrive processar 2 mudanças)
+            shutil.copyfile(local, dest)
             aplicar_retencao(dest_dir)
             res["nuvem"] = dest
         except OSError as e:
