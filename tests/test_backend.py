@@ -182,6 +182,26 @@ def test_atendimentos():
     api.ao_fechar()
 
 
+def test_nuvem_regras():
+    from app import nuvem
+    assert nuvem._marca_nuvem(0x9000001A) and nuvem._marca_nuvem(0x9000601A)
+    assert not nuvem._marca_nuvem(0) and not nuvem._marca_nuvem(0xA000000C)
+    raiz = tempfile.mkdtemp()
+    os.environ["OneDrive"] = raiz
+    try:
+        assert nuvem.dentro_do_onedrive(os.path.join(raiz, "Consultorio Backup", "x.cbk"))
+        assert not nuvem.dentro_do_onedrive(raiz + "-outra/x.cbk")
+    finally:
+        del os.environ["OneDrive"]
+    if os.name == "nt":  # roda na compilação do GitHub (Windows): chamadas reais da API
+        arq = os.path.join(tempfile.mkdtemp(), "teste.cbk")
+        open(arq, "wb").write(b"x")
+        assert nuvem.estado_arquivo(arq) == "nao_verificavel"
+        d = nuvem.diagnostico(arq)
+        assert "cf=" in d and "erro=" not in d.split("pasta")[0], d
+        print("   diagnóstico Windows:", d)
+
+
 def test_retencao():
     pasta = tempfile.mkdtemp()
     ini = datetime(2026, 12, 20, 18)

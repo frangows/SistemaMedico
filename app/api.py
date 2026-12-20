@@ -60,6 +60,7 @@ class Api:
         self._liberado = False
         self._chave_pendente = ""
         self._janela = None  # definida em main.py
+        self._nuvem_registrado = None
         self._atu = {"estado": "parado"}
         self._atu_info = None
         self._atu_verificado = 0.0
@@ -482,6 +483,14 @@ class Api:
             arquivos = backup.listar_backups(destino)
             if arquivos:
                 nuvem_estado = nuvem.estado_arquivo(arquivos[0][1])
+                chave = (arquivos[0][1], nuvem_estado)
+                if chave != self._nuvem_registrado:  # registra só quando muda
+                    self._nuvem_registrado = chave
+                    try:
+                        log.info("Nuvem: %s -> %s | %s", os.path.basename(arquivos[0][1]),
+                                 nuvem_estado, nuvem.diagnostico(arquivos[0][1]))
+                    except Exception:
+                        log.exception("Diagnóstico da nuvem falhou")
                 if nuvem_estado == "na_nuvem":
                     confirmado = arquivos[0][0]
                 elif nuvem_estado == "pendente":

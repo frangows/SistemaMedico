@@ -1,4 +1,4 @@
-VERSAO = "0.2.3"
+VERSAO = "0.2.4"
 NOME_APP = "Consultório"
 
 # Repositório do GitHub de onde vêm as atualizações, no formato "usuario/repositorio".

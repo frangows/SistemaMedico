@@ -1,1 +1,1 @@
-- Pequenos ajustes internos (versão de teste da atualização automática)
+- Correção da confirmação de envio do backup ao OneDrive
