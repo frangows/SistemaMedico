@@ -13,7 +13,7 @@ import re
 import sqlite3
 from datetime import date, datetime, timedelta
 
-SCHEMA_VERSAO = 3
+SCHEMA_VERSAO = 4
 
 FORMAS_PAGAMENTO = ["Dinheiro", "PIX", "Débito", "Crédito 1x", "Crédito 2x",
                     "Link Débito", "Link Crédito 1x", "Link Crédito 2x"]
@@ -95,7 +95,9 @@ class Banco:
             self._migrar_v2()
         if v < 3:
             self._migrar_v3()
-        # if v < 4: self._migrar_v4()   ← próximas etapas
+        if v < 4:
+            self._migrar_v4()
+        # if v < 5: self._migrar_v5()   ← próximas etapas
         self.con.execute(f"PRAGMA user_version = {SCHEMA_VERSAO}")
         self.con.commit()
 
@@ -172,6 +174,13 @@ class Banco:
         self.con.execute("UPDATE atendimentos SET nf_data=data WHERE nf=1 AND nf_data IS NULL")
         self.con.execute("UPDATE atendimentos SET vencimento=data WHERE vencimento IS NULL")
         self.con.execute("CREATE INDEX IF NOT EXISTS ix_at_venc ON atendimentos(vencimento)")
+
+    def _migrar_v4(self) -> None:
+        """Endereço, convênio e número da carteirinha no cadastro do paciente."""
+        cols = {r[1] for r in self.con.execute("PRAGMA table_info(pacientes)")}
+        for c in self.CAMPOS_ENDERECO + ("convenio", "carteirinha"):
+            if c not in cols:
+                self.con.execute(f"ALTER TABLE pacientes ADD COLUMN {c} TEXT")
 
     # --------------------------------------------------------------- config
     def get(self, chave: str, padrao: str = "") -> str:
@@ -262,8 +271,9 @@ class Banco:
         self.marcar_alteracao()
 
     # ------------------------------------------------------------ pacientes
+    CAMPOS_ENDERECO = ("cep", "logradouro", "numero", "complemento", "bairro", "cidade", "uf")
     CAMPOS_PAC = ("nome", "telefone", "nascimento", "cpf", "email", "obs",
-                  "medicacao_continua", "intervalo_dias")
+                  "medicacao_continua", "intervalo_dias", "convenio", "carteirinha") + CAMPOS_ENDERECO
 
     def _paciente_dict(self, r: sqlite3.Row) -> dict:
         p = dict(r)
@@ -299,9 +309,20 @@ class Banco:
             raise ValueError("Intervalo de entrega deve ficar entre 1 e 730 dias.")
         if intervalo == INTERVALO_PADRAO:
             intervalo = None
+        cep = so_digitos(d.get("cep"))
+        if cep and len(cep) != 8:
+            raise ValueError("CEP deve ter 8 números.")
+        uf = (d.get("uf") or "").strip().upper()
+        if uf and not re.fullmatch(r"[A-Z]{2}", uf):
+            raise ValueError("UF deve ter 2 letras (ex.: MT).")
+        txt = lambda k, n=120: " ".join((d.get(k) or "").split())[:n] or None  # noqa: E731
         return {"nome": nome, "telefone": tel, "nascimento": nasc, "cpf": cpf, "email": email,
                 "obs": (d.get("obs") or "").strip(), "medicacao_continua": int(med),
-                "intervalo_dias": intervalo}
+                "intervalo_dias": intervalo, "convenio": txt("convenio", 60),
+                "carteirinha": txt("carteirinha", 40), "cep": cep or None,
+                "logradouro": txt("logradouro"), "numero": txt("numero", 20),
+                "complemento": txt("complemento", 60), "bairro": txt("bairro", 60),
+                "cidade": txt("cidade", 60), "uf": uf or None}
 
     def duplicados(self, nome: str, cpf: str, ignorar_id: int | None) -> list[dict]:
         sql ="SELECT id, nome FROM pacientes WHERE excluido_em IS NULL AND id<>? AND (nome=? COLLATE NOCASE"
@@ -352,6 +373,8 @@ class Banco:
             if len(dig) >= 3:
                 partes += ["telefone LIKE ?", "cpf LIKE ?"]
                 args += [f"%{dig}%", f"%{dig}%"]
+            partes.append("carteirinha LIKE ?")
+            args.append(f"%{texto}%")
             sql += " AND (" + " OR ".join(partes) + ")"
         sql += " ORDER BY nome COLLATE NOCASE LIMIT ?"
         args.append(limite)
@@ -693,14 +716,18 @@ class Banco:
         if pid:
             r = self.con.execute("SELECT * FROM atendimentos WHERE paciente_id=? AND excluido_em IS NULL "
                                  "ORDER BY data DESC, id DESC LIMIT 1", (pid,)).fetchone()
+        conv_cadastro = None
+        if pid:
+            p = self.con.execute("SELECT convenio FROM pacientes WHERE id=?", (pid,)).fetchone()
+            conv_cadastro = p["convenio"] if p and p["convenio"] else None
         if r:
             g = self.con.execute("SELECT forma FROM pagamentos WHERE atendimento_id=? ORDER BY id DESC LIMIT 1",
                                  (r["id"],)).fetchone()
-            return {"modalidade": r["modalidade"], "convenio": r["convenio"], "valor": r["valor"] or None,
-                    "forma": g[0] if g else None, "nf": bool(r["nf"])}
+            return {"modalidade": r["modalidade"], "convenio": conv_cadastro or r["convenio"],
+                    "valor": r["valor"] or None, "forma": g[0] if g else None, "nf": bool(r["nf"])}
         mod = mods[0] if mods else None
         return {"modalidade": mod["nome"] if mod else None,
-                "convenio": convs[0]["nome"] if convs else None,
+                "convenio": conv_cadastro or (convs[0]["nome"] if convs else None),
                 "valor": mod["valor_padrao"] if mod else None, "forma": None,
                 "nf": self.get("emite_nf", "1") == "1"}
 

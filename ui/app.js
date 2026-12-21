@@ -289,6 +289,7 @@ async function rota() {
   if ($('#app').hidden) return;
   const h = location.hash.replace(/^#\//, '');
   const [pag, arg] = h.split('/');
+  atualizarSeloReceber();
   $$('.menu a').forEach(a => a.classList.toggle('ativo',
     a.dataset.rota === pag || (pag === 'paciente' && a.dataset.rota === 'pacientes')));
   const conteudo = $('#conteudo');
@@ -296,6 +297,7 @@ async function rota() {
   try {
     if (pag === 'pacientes') await paginaPacientes();
     else if (pag === 'atendimentos') await paginaAtendimentos();
+    else if (pag === 'receber') await paginaReceber();
     else if (pag === 'paciente') await paginaFicha(Number(arg));
     else if (pag === 'config') await paginaConfig(arg);
     else await paginaInicio();
@@ -638,7 +640,7 @@ async function paginaInicio() {
         </div>
       </div>
       ${d.backup.nivel === 'alerta' ? `<div class="faixa alerta" style="margin-bottom:20px">${icone('alerta')}<span>${esc(d.backup.mensagem)}</span><a class="btn-sec" href="#/config/backup">Resolver</a></div>` : ''}
-      ${d.a_receber.vencidos_qtd ? `<div class="faixa perigo" style="margin-bottom:20px">${icone('alerta')}<span><b>${d.a_receber.vencidos_qtd} recebimento(s) vencido(s)</b> · ${moeda(d.a_receber.vencidos_valor)}</span><a class="btn-sec" href="#/atendimentos" data-areceber>Ver contas a receber</a></div>` : ''}
+      ${d.a_receber.vencidos_qtd ? `<div class="faixa perigo" style="margin-bottom:20px">${icone('alerta')}<span><b>${d.a_receber.vencidos_qtd} recebimento(s) vencido(s)</b> · ${moeda(d.a_receber.vencidos_valor)}</span><a class="btn-sec" href="#/receber">Ver contas a receber</a></div>` : ''}
       ${novaVersao ? `<div class="faixa info" style="margin-bottom:20px">${icone('estrela')}<span>Nova versão <b>${esc(novaVersao.versao)}</b> do sistema disponível.</span><button class="btn-sec" id="i-atualizar">Ver novidades</button></div>` : ''}
       <div class="busca-grande" style="margin-bottom:24px">
         ${icone('busca')}
@@ -648,7 +650,7 @@ async function paginaInicio() {
       <div class="grade-4" style="margin-bottom:20px">
         <a class="card numero" href="#/atendimentos">${icone('agenda')}<div><div class="valor">${d.atendimentos_hoje.length}</div><div class="rotulo">Atendimentos hoje</div>${hojeTot ? `<div class="sub">${moeda(hojeTot)}</div>` : ''}</div></a>
         <a class="card numero" href="#/atendimentos">${icone('dinheiro')}<div><div class="valor">${moeda(d.mes.liquido)}</div><div class="rotulo">Recebido no mês (líquido)</div>${d.mes.recebido ? `<div class="sub">bruto ${moeda(d.mes.recebido)}</div>` : ''}</div></a>
-        <a class="card numero" href="#/atendimentos" data-areceber>${icone('ampulheta')}<div><div class="valor" ${d.a_receber.valor ? 'style="color:var(--atencao)"' : ''}>${moeda(d.a_receber.valor)}</div><div class="rotulo">A receber</div>${d.a_receber.qtd ? `<div class="sub" ${d.a_receber.vencidos_qtd ? 'style="color:var(--perigo)"' : ''}>${d.a_receber.vencidos_qtd ? `${d.a_receber.vencidos_qtd} vencido(s) · ` : ''}${d.a_receber.qtd} em aberto</div>` : ''}</div></a>
+        <a class="card numero" href="#/receber">${icone('ampulheta')}<div><div class="valor" ${d.a_receber.valor ? 'style="color:var(--atencao)"' : ''}>${moeda(d.a_receber.valor)}</div><div class="rotulo">A receber</div>${d.a_receber.qtd ? `<div class="sub" ${d.a_receber.vencidos_qtd ? 'style="color:var(--perigo)"' : ''}>${d.a_receber.vencidos_qtd ? `${d.a_receber.vencidos_qtd} vencido(s) · ` : ''}${d.a_receber.qtd} em aberto</div>` : ''}</div></a>
         <a class="card numero" href="#/pacientes">${icone('pessoas')}<div><div class="valor">${c.ativos}</div><div class="rotulo">Pacientes ativos</div>${c.medicacao ? `<div class="sub">${c.medicacao} com medicação contínua</div>` : ''}</div></a>
       </div>
       <div class="grade-2">
@@ -693,7 +695,6 @@ async function paginaInicio() {
   });
   $$('#conteudo [data-at]').forEach(el => el.onclick = () => abrirAtendimento(el.dataset.at));
   $$('#conteudo [data-zap]').forEach(b => b.onclick = () => chamar('abrir_whatsapp', b.dataset.zap).catch(erroAviso));
-  $$('[data-areceber]').forEach(a => a.onclick = () => { atFiltro = 'a_receber'; });
   ligarBuscaInicio();
   atualizarStatusBackup(d.backup);
 }
@@ -818,6 +819,10 @@ async function paginaFicha(id) {
             ${dado('cartao', 'CPF', fmtCPF(p.cpf))}
             ${dado('bolo', 'Nascimento', p.nascimento ? dataBR(p.nascimento) : '')}
             ${dado('email', 'E-mail', p.email)}
+            ${dado('dinheiro', 'Convênio', p.convenio || 'Particular')}
+            ${dado('cartao', 'Carteirinha', p.carteirinha)}
+            <div class="dado" style="grid-column:1/-1"><div class="rotulo">Endereço</div>
+              <div class="valor ${enderecoTexto(p) ? '' : 'vazio'}">${icone('casa')}${enderecoTexto(p) ? esc(enderecoTexto(p)) : 'Não informado'}</div></div>
           </div></div>
         <div class="card"><div class="card-titulo">${icone('lapis')}<h2>Observações</h2></div>
           <div class="card-corpo" style="white-space:pre-wrap">${p.obs ? esc(p.obs) : '<span class="fraco">Nenhuma observação.</span>'}</div></div>
@@ -859,9 +864,22 @@ async function paginaFicha(id) {
 }
 
 /* ------------------------------------------------------------- formulário */
-function formPaciente(p = null, inicial = {}, aoSalvar = null) {
+function fmtCEP(c) {
+  const d = digitos(c);
+  return d.length === 8 ? `${d.slice(0, 5)}-${d.slice(5)}` : (c || '');
+}
+function enderecoTexto(p) {
+  const l1 = [p.logradouro, p.numero].filter(Boolean).join(', ') + (p.complemento ? ` – ${p.complemento}` : '');
+  const l2 = [p.bairro, [p.cidade, p.uf].filter(Boolean).join('/')].filter(Boolean).join(', ');
+  return [l1, l2, p.cep ? 'CEP ' + fmtCEP(p.cep) : ''].filter(Boolean).join(' · ');
+}
+
+async function formPaciente(p = null, inicial = {}, aoSalvar = null) {
   const v = { ...inicial, ...(p || {}) };
   const editando = !!p;
+  let convenios = [];
+  try { convenios = await chamar('convenios_lista'); } catch { }
+  if (v.convenio && !convenios.includes(v.convenio)) convenios.push(v.convenio);
   const m = abrirModal({
     titulo: editando ? 'Editar paciente' : 'Novo paciente', largo: true,
     corpo: `
@@ -871,6 +889,22 @@ function formPaciente(p = null, inicial = {}, aoSalvar = null) {
         <div class="campo"><label>Data de nascimento</label><input id="fp-nasc" type="date" value="${esc(v.nascimento || '')}" max="${hojeISO()}"></div>
         <div class="campo"><label>CPF</label><input id="fp-cpf" value="${esc(fmtCPF(v.cpf))}" placeholder="000.000.000-00"><span class="ajuda">Usado na nota fiscal.</span></div>
         <div class="campo"><label>E-mail</label><input id="fp-email" type="email" value="${esc(v.email || '')}"></div>
+        <div class="titulo-grupo">Convênio</div>
+        <div class="campo"><label>Convênio</label><select id="fp-conv"><option value="">Nenhum (particular)</option>
+          ${convenios.map(c => `<option ${v.convenio === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
+          <span class="ajuda">Vem selecionado ao registrar atendimentos.</span></div>
+        <div class="campo"><label>Número da carteirinha</label><input id="fp-cart" value="${esc(v.carteirinha || '')}" autocomplete="off"></div>
+        <div class="titulo-grupo">Endereço</div>
+        <div class="campo"><label>CEP</label><input id="fp-cep" value="${esc(fmtCEP(v.cep))}" placeholder="00000-000" inputmode="numeric">
+          <span class="ajuda" id="fp-cep-msg">Preenche o endereço automaticamente (precisa de internet).</span></div>
+        <div class="campo"><label>Logradouro</label><input id="fp-log" value="${esc(v.logradouro || '')}" placeholder="Rua, avenida…"></div>
+        <div class="campo"><label>Número</label><input id="fp-num" value="${esc(v.numero || '')}"></div>
+        <div class="campo"><label>Complemento</label><input id="fp-comp" value="${esc(v.complemento || '')}" placeholder="Apto, bloco, casa…"></div>
+        <div class="campo"><label>Bairro</label><input id="fp-bairro" value="${esc(v.bairro || '')}"></div>
+        <div class="campo"><div class="t3">
+          <div class="campo"><label>UF</label><input id="fp-uf" value="${esc(v.uf || '')}" maxlength="2" style="text-transform:uppercase"></div>
+          <div class="campo"><label>Cidade</label><input id="fp-cidade" value="${esc(v.cidade || '')}"></div></div></div>
+        <div class="titulo-grupo">Outros</div>
         <div class="campo inteiro"><label>Observações</label><textarea id="fp-obs" placeholder="Alergias, preferências, informações importantes…">${esc(v.obs || '')}</textarea></div>
         <div class="inteiro" style="padding:14px 16px;border:1px solid var(--borda);border-radius:var(--raio)">
           <label class="interruptor"><input type="checkbox" id="fp-med" ${v.medicacao_continua ? 'checked' : ''}><span class="trilho"></span>
@@ -882,6 +916,26 @@ function formPaciente(p = null, inicial = {}, aoSalvar = null) {
     aoAbrir: mm => {
       mascarar($('#fp-tel', mm.el), 'tel');
       mascarar($('#fp-cpf', mm.el), 'cpf');
+      const cep = $('#fp-cep', mm.el);
+      cep.addEventListener('input', () => {
+        const d = digitos(cep.value).slice(0, 8);
+        cep.value = d.length > 5 ? `${d.slice(0, 5)}-${d.slice(5)}` : d;
+        if (d.length === 8) buscarCEP(d);
+      });
+      async function buscarCEP(d) {
+        const msg = $('#fp-cep-msg', mm.el);
+        msg.textContent = 'Buscando endereço…';
+        try {
+          const ctl = new AbortController(); setTimeout(() => ctl.abort(), 6000);
+          const r = await (await fetch(`https://viacep.com.br/ws/${d}/json/`, { signal: ctl.signal })).json();
+          if (r.erro) { msg.textContent = 'CEP não encontrado. Preencha o endereço manualmente.'; return; }
+          const pore = (id, val) => { const i = $(id, mm.el); if (val && !i.value.trim()) i.value = val; };
+          pore('#fp-log', r.logradouro); pore('#fp-bairro', r.bairro); pore('#fp-cidade', r.localidade); pore('#fp-uf', r.uf);
+          if (!$('#fp-comp', mm.el).value && r.complemento) $('#fp-comp', mm.el).value = r.complemento;
+          msg.textContent = 'Endereço preenchido. Confira e informe o número.';
+          $('#fp-num', mm.el).focus();
+        } catch { msg.textContent = 'Sem internet para buscar o CEP. Preencha manualmente.'; }
+      }
       const f = () => { $('#fp-int-campo', mm.el).hidden = !$('#fp-med', mm.el).checked; };
       $('#fp-med', mm.el).onchange = f; f();
     },
@@ -896,6 +950,10 @@ function formPaciente(p = null, inicial = {}, aoSalvar = null) {
       nome: $('#fp-nome', el).value, telefone: $('#fp-tel', el).value, nascimento: $('#fp-nasc', el).value,
       cpf: $('#fp-cpf', el).value, email: $('#fp-email', el).value, obs: $('#fp-obs', el).value,
       medicacao_continua: $('#fp-med', el).checked, intervalo_dias: $('#fp-int', el).value,
+      convenio: $('#fp-conv', el).value, carteirinha: $('#fp-cart', el).value,
+      cep: $('#fp-cep', el).value, logradouro: $('#fp-log', el).value, numero: $('#fp-num', el).value,
+      complemento: $('#fp-comp', el).value, bairro: $('#fp-bairro', el).value,
+      cidade: $('#fp-cidade', el).value, uf: $('#fp-uf', el).value,
       confirmar_duplicado: confirmarDup,
     };
     try {

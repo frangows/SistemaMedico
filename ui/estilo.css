@@ -418,3 +418,26 @@ body.modo-dev .selo-dev {
   display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 4px; vertical-align: 2px;
   background: #d97706; color: #fff; font-size: 10px; font-weight: 800; letter-spacing: .08em;
 }
+
+/* ============================================= v0.2.9: contas a receber */
+.selo-menu { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 99px;
+  background: var(--perigo); color: #fff; font-size: 11.5px; font-weight: 700; display: grid; place-items: center; }
+.filtros { display: grid; grid-template-columns: 1.2fr 1fr 1fr 1fr 1.6fr auto; gap: 12px; align-items: end; }
+.filtros .campo label { font-size: 12.5px; color: var(--texto-2); font-weight: 500; }
+.filtros select, .filtros input { height: 38px; }
+.cartao-filtro { border: 1px solid var(--borda); cursor: pointer; font: inherit; color: inherit; text-align: left; width: 100%; }
+.cartao-filtro:hover { border-color: var(--borda-forte); }
+.cartao-filtro.ativo { border-color: var(--primaria); box-shadow: 0 0 0 2px var(--primaria-media); }
+table.tabela-receber { width: 100%; border-collapse: collapse; }
+table.tabela-receber th { text-align: left; font-size: 12.5px; font-weight: 500; color: var(--texto-2); padding: 12px 18px; border-bottom: 1px solid var(--borda); }
+table.tabela-receber td { padding: 12px 18px; border-bottom: 1px solid var(--borda); vertical-align: middle; }
+table.tabela-receber tr:last-child td { border-bottom: none; }
+table.tabela-receber tbody tr { cursor: pointer; }
+table.tabela-receber tbody tr:hover { background: var(--fundo); }
+table.tabela-receber tr.vencido td:first-child { box-shadow: inset 3px 0 0 var(--perigo); }
+table.tabela-receber .num { text-align: right; font-variant-numeric: tabular-nums; }
+table.tabela-receber .acoes { text-align: right; width: 1%; white-space: nowrap; }
+@media (max-width: 1200px) { .filtros { grid-template-columns: repeat(3, 1fr); } }
+.form .titulo-grupo { grid-column: 1 / -1; font-size: 12px; font-weight: 600; text-transform: uppercase;
+  letter-spacing: .04em; color: var(--texto-2); margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--borda); }
+.form .t3 { display: grid; grid-template-columns: 1fr 2fr; gap: 16px 18px; }

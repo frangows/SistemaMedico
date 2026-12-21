@@ -199,8 +199,11 @@ with sync_playwright() as pw:
     foto(pg, "12c_atendimentos")
     txt = pg.inner_text("#at-lista")
     assert "Dinheiro + Crédito 1x" in txt and "R$ 400,00" in txt and "Presencial · Particular" in txt, txt
-    pg.click("#at-abas button[data-f=a_receber]")
+    pg.click("a[data-rota=receber]")
     pg.wait_for_selector("text=Nada a receber")
+    # Configurações agora fica no rodapé do menu, acima de Bloquear
+    pg.click(".lateral-rodape a[data-rota=config]")
+    pg.wait_for_selector("h1:has-text('Configurações')")
 
     # lista de pacientes
     pg.click("a[data-rota=pacientes]")

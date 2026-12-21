@@ -30,12 +30,13 @@
       <nav class="menu">
         <a href="#/inicio" data-rota="inicio"><span data-icone="casa"></span>Início</a>
         <a href="#/atendimentos" data-rota="atendimentos"><span data-icone="agenda"></span>Atendimentos</a>
+        <a href="#/receber" data-rota="receber"><span data-icone="ampulheta"></span>Contas a receber<span class="selo-menu" id="selo-receber" hidden></span></a>
         <a href="#/pacientes" data-rota="pacientes"><span data-icone="pessoas"></span>Pacientes</a>
-        <a href="#/config" data-rota="config"><span data-icone="ajustes"></span>Configurações</a>
       </nav>
       <div class="lateral-rodape">
         <button class="aviso-atualizacao" id="btn-atualizacao" hidden></button>
         <a href="#/config/backup" class="status-backup" id="status-backup"></a>
+        <nav class="menu"><a href="#/config" data-rota="config"><span data-icone="ajustes"></span>Configurações</a></nav>
         <button class="btn-fantasma largura-total" id="btn-bloquear">
           <span data-icone="cadeado"></span>Bloquear
         </button>
@@ -49,7 +50,7 @@
   <div id="impressao"></div>
 
   <script>
-    ['icones.js', 'app.js', 'atendimentos.js'].forEach(function (f) {
+    ['icones.js', 'app.js', 'receber.js', 'atendimentos.js'].forEach(function (f) {
       document.write('<script src="' + f + '?v=' + window.VERSAO_UI + '"><\/script>');
     });
   </script>

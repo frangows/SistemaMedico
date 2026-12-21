@@ -443,14 +443,17 @@ async function paginaAtendimentos() {
     const [ano, mes] = atMes;
     const ini = `${ano}-${String(mes).padStart(2, '0')}-01`;
     const fim = `${ano}-${String(mes).padStart(2, '0')}-${String(new Date(ano, mes, 0).getDate()).padStart(2, '0')}`;
-    const todos = atFiltro === 'a_receber';
-    if (todos) return carregarContas();
+    const todos = false;
+    atFiltro = 'todos';
     const { lista, resumo, a_receber_total } = await chamar('atendimentos_listar', ini, fim, atFiltro, atBusca);
     $('#at-mes').textContent = `${MESES[mes - 1][0].toUpperCase() + MESES[mes - 1].slice(1)} de ${ano}`;
     $('#at-mesnav').hidden = todos;
     $('#at-abas').innerHTML = `<button data-f="todos" class="${!todos ? 'ativo' : ''}">Por mês</button>
       <button data-f="a_receber" class="${todos ? 'ativo' : ''}">A receber<span class="n">${a_receber_total.qtd}</span></button>`;
-    $$('#at-abas button').forEach(b => b.onclick = () => { atFiltro = b.dataset.f; carregar(); });
+    $$('#at-abas button').forEach(b => b.onclick = () => {
+      if (b.dataset.f === 'a_receber') { location.hash = '#/receber'; return; }
+      atFiltro = b.dataset.f; carregar();
+    });
     const card = (ic, rot, val, sub = '') => `<div class="card numero">${icone(ic)}<div><div class="valor" style="font-size:20px">${val}</div><div class="rotulo">${rot}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div></div>`;
     $('#at-resumo').innerHTML = todos
       ? card('ampulheta', 'Total a receber', moeda(a_receber_total.valor), `${a_receber_total.qtd} atendimento(s)`)
@@ -477,40 +480,6 @@ async function paginaAtendimentos() {
           <div><div class="item-nome">${esc(a.paciente)}</div><div class="item-info">${descricaoAtendimento(a) || 'Consulta'}</div></div>
           <div class="valor-lado"><b>${moeda(a.valor)}</b>${statusBadge(a)}</div></div>`).join('')}</div></div>`).join('');
     $$('[data-at]', el).forEach(i => i.onclick = () => abrirAtendimento(i.dataset.at));
-  }
-  async function carregarContas() {
-    const { lista, total } = await chamar('contas_a_receber', atBusca);
-    $('#at-mesnav').hidden = true;
-    $('#at-abas').innerHTML = `<button data-f="todos">Por mês</button>
-      <button data-f="a_receber" class="ativo">A receber<span class="n">${total.qtd}</span></button>`;
-    $$('#at-abas button').forEach(b => b.onclick = () => { atFiltro = b.dataset.f; carregar(); });
-    const card = (ic, rot, val, sub, cor) => `<div class="card numero">${icone(ic)}<div><div class="valor" style="font-size:20px${cor ? ';color:' + cor : ''}">${val}</div><div class="rotulo">${rot}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div></div>`;
-    $('#at-resumo').innerHTML =
-      card('alerta', 'Vencidos', moeda(total.vencidos_valor), `${total.vencidos_qtd} atendimento(s)`, total.vencidos_qtd ? 'var(--perigo)' : '')
-      + card('ampulheta', 'Vencem em até 7 dias', moeda(total.semana_valor), `${total.semana_qtd} atendimento(s)`)
-      + card('dinheiro', 'Total em aberto', moeda(total.valor), `${total.qtd} atendimento(s)`);
-    const el = $('#at-lista');
-    if (!lista.length) {
-      el.innerHTML = `<div class="card"><div class="vazio-grande">${icone('ok')}<h3>Nada a receber</h3><p>Todos os atendimentos estão pagos.</p></div></div>`;
-      return;
-    }
-    const grupos = [['Vencidos', a => a.dias_vencimento < 0], ['Vencem hoje', a => a.dias_vencimento === 0],
-                    ['Próximos 7 dias', a => a.dias_vencimento > 0 && a.dias_vencimento <= 7],
-                    ['Mais adiante', a => a.dias_vencimento > 7 || a.dias_vencimento == null]];
-    el.innerHTML = grupos.map(([titulo, f]) => {
-      const itens = lista.filter(f);
-      if (!itens.length) return '';
-      return `<div class="dia"><h3><b ${titulo === 'Vencidos' ? 'style="color:var(--perigo)"' : ''}>${titulo}</b></h3>
-          <span>${itens.length} · ${moeda(itens.reduce((t, a) => t + a.falta, 0))}</span></div>
-        <div class="card"><div class="lista com-divisoria">${itens.map(a => `
-          <div class="item" data-at="${a.id}">${avatar(a.paciente)}
-            <div><div class="item-nome">${esc(a.paciente)}</div>
-              <div class="item-info">Atendimento ${dataBR(a.data)}${descricaoAtendimento(a) ? ' · ' + descricaoAtendimento(a) : ''} · vencimento ${dataBR(a.vencimento)}</div></div>
-            <div class="valor-lado"><b>${moeda(a.falta)}</b>${statusBadge(a)}</div>
-            <button class="btn-sec" data-baixa="${a.id}" style="margin-left:12px">${icone('dinheiro')} Dar baixa</button></div>`).join('')}</div></div>`;
-    }).join('');
-    $$('[data-at]', el).forEach(i => i.onclick = e => { if (!e.target.closest('[data-baixa]')) abrirAtendimento(i.dataset.at); });
-    $$('[data-baixa]', el).forEach(b => b.onclick = () => abrirAtendimento(b.dataset.baixa, true));
   }
   await carregar();
 }

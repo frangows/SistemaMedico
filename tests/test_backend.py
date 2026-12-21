@@ -246,8 +246,33 @@ def test_migracao_v2_para_v3():
     b = Banco(caminho)
     a = b.atendimentos()[0]
     assert a["nf_data"] == "2026-12-01" and a["vencimento"] == "2026-12-01" and a["vencido"]
-    assert b.con.execute("PRAGMA user_version").fetchone()[0] == 3
+    assert b.con.execute("PRAGMA user_version").fetchone()[0] >= 3
     b.fechar()
+
+
+def test_v029_tratamento_cadastro_convenio():
+    paths.garantir_pastas()
+    api = nova_api()
+    configurar(api, tempfile.mkdtemp())
+    ok(api.config_consultorio({"tratamento": "", "medica": "André", "bloqueio_minutos": 15}))
+    assert ok(api.estado())["tratamento"] == "" and ok(api.inicio())["tratamento"] == ""
+    ok(api.config_consultorio({"tratamento": "Dr.", "medica": "André", "bloqueio_minutos": 15}))
+    assert ok(api.estado())["tratamento"] == "Dr."
+    assert ok(api.convenios_lista()) == ["Particular", "PAX"]
+    pid = ok(api.paciente_salvar({"nome": "Com Endereço", "cep": "78.040-000", "logradouro": "Av. Getúlio Vargas",
+                                  "numero": "100", "bairro": "Centro", "cidade": "Cuiabá", "uf": "mt",
+                                  "convenio": "PAX", "carteirinha": "PAX-123456"}))
+    p = ok(api.paciente_obter(pid))
+    assert p["cep"] == "78040000" and p["uf"] == "MT" and p["carteirinha"] == "PAX-123456"
+    assert not api.paciente_salvar({"nome": "X Y", "cep": "123"})["ok"]
+    assert not api.paciente_salvar({"nome": "X Y", "uf": "Mato"})["ok"]
+    assert ok(api.pacientes_buscar("PAX-1234"))["lista"][0]["id"] == pid
+    # atendimento novo já vem com o convênio do cadastro, mesmo havendo atendimento anterior em outro
+    assert ok(api.atendimento_dados(pid))["sugestao"]["convenio"] == "PAX"
+    ok(api.atendimento_salvar({"paciente_id": pid, "data": date.today().isoformat(), "valor": 100,
+                               "convenio": "Particular", "pagamentos": [{"forma": "PIX", "valor": 100}]}))
+    assert ok(api.atendimento_dados(pid))["sugestao"]["convenio"] == "PAX"
+    api.ao_fechar()
 
 
 def test_nuvem_regras():

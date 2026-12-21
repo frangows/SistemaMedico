@@ -75,6 +75,15 @@ class Api:
         self._janela = janela
 
     @staticmethod
+    def _tratamento(d: dict) -> str:
+        """'Dra.', 'Dr.' ou '' (nenhum). Só usa 'Dra.' se o campo não veio."""
+        t = d.get("tratamento")
+        if t is None:
+            return "Dra."
+        t = str(t).strip()
+        return t if t in ("Dra.", "Dr.", "") else "Dra."
+
+    @staticmethod
     def _modo_dev() -> bool:
         """Modo desenvolvedor: existe o arquivo dados/modo_dev.txt (só no computador de teste)."""
         return os.path.isfile(os.path.join(paths.PASTA_DADOS, "modo_dev.txt"))
@@ -141,7 +150,7 @@ class Api:
             raise ValueError("A pasta de backup escolhida não existe.")
         taxas = {f: float(v) / 100 for f, v in (d.get("taxas") or {}).items()}
         self._db.set("medica", medica)
-        self._db.set("tratamento", d.get("tratamento") or "Dra.")
+        self._db.set("tratamento", self._tratamento(d))
         self._db.set("consultorio", " ".join((d.get("consultorio") or "").split()))
         self._db.set("pin_hash", security.gerar_hash(pin))
         self._db.set("pin_tamanho", len(pin))
@@ -241,6 +250,10 @@ class Api:
         return p
 
     @endpoint()
+    def convenios_lista(self):
+        return [c["nome"] for c in self._db.listas("convenio")]
+
+    @endpoint()
     def paciente_salvar(self, dados, pid=None):
         return self._db.salvar_paciente(dados, int(pid) if pid else None)
 
@@ -281,7 +294,7 @@ class Api:
         if not medica:
             raise ValueError("Informe seu nome.")
         self._db.set("medica", medica)
-        self._db.set("tratamento", d.get("tratamento") or "Dra.")
+        self._db.set("tratamento", self._tratamento(d))
         self._db.set("consultorio", " ".join((d.get("consultorio") or "").split()))
         minutos = int(d.get("bloqueio_minutos") or 0)
         if minutos not in (0, 5, 10, 15, 30, 60):

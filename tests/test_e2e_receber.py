@@ -60,13 +60,23 @@ with sync_playwright() as pw:
     pg.click("text=Registrar atendimento >> nth=-1")
     pg.wait_for_selector("text=Atendimento registrado")
 
-    # contas a receber
-    pg.click("a[data-rota=atendimentos]")
-    pg.click("#at-abas button[data-f=a_receber]")
-    pg.wait_for_selector("text=Vencidos")
-    txt = pg.inner_text("#at-lista")
+    # contas a receber (menu próprio), com selo de vencidos
+    assert pg.inner_text("#selo-receber") == "1"
+    pg.click("a[data-rota=receber]")
+    pg.wait_for_selector("#cr-lista tr[data-at]")
+    txt = pg.inner_text("#cr-lista")
     assert "Marcos Vencido" in txt and "Paula Convênio" in txt and "NF a emitir" in txt, txt
     pg.screenshot(path=os.path.join(SAIDA, "03_contas_a_receber.png"))
+    pg.click("#cr-sit button[data-s=vencidos]")
+    assert pg.locator("#cr-lista tr[data-at]").count() == 1
+    pg.click("#cr-sit button[data-s=todos]")
+    pg.select_option("#cr-ordem", "valor_asc")
+    assert pg.locator("#cr-lista tr[data-at] .item-nome").first.inner_text() == "Paula Convênio"
+    pg.select_option("#cr-ordem", "venc_asc")
+    pg.select_option("#cr-conv", "PAX")
+    assert pg.locator("#cr-lista tr[data-at]").count() == 1
+    pg.click("#cr-limpar")
+    pg.wait_for_selector("#cr-lista tr[data-at] >> nth=1")
 
     # baixa parcial do vencido, com novo vencimento, emitindo a NF
     pg.click("[data-baixa] >> nth=0")
@@ -84,6 +94,37 @@ with sync_playwright() as pw:
     marcos = [x for x in a if x["paciente"] == "Marcos Vencido"][0]
     assert marcos["nf"] == 1 and marcos["falta"] == 30000 and not marcos["vencido"], marcos
     pg.keyboard.press("Escape")
+
+    # cadastro com convênio, carteirinha e endereço; atendimento já vem com o convênio
+    pg.click("a[data-rota=pacientes]")
+    pg.click("#p-novo")
+    pg.fill("#fp-nome", "Joana Carteirinha")
+    pg.select_option("#fp-conv", "PAX")
+    pg.fill("#fp-cart", "PAX 0099-12")
+    pg.fill("#fp-log", "Rua das Flores")
+    pg.fill("#fp-num", "45")
+    pg.fill("#fp-bairro", "Centro")
+    pg.fill("#fp-cidade", "Cuiabá")
+    pg.fill("#fp-uf", "mt")
+    pg.screenshot(path=os.path.join(SAIDA, "05_cadastro_endereco.png"), full_page=True)
+    pg.click("text=Cadastrar paciente")
+    pg.wait_for_selector("h1:has-text('Joana Carteirinha')")
+    txt = pg.inner_text(".dados")
+    assert "PAX 0099-12" in txt and "Rua das Flores, 45" in txt and "Cuiabá/MT" in txt, txt
+    pg.screenshot(path=os.path.join(SAIDA, "06_ficha_endereco.png"))
+    pg.click("#f-atend")
+    pg.wait_for_selector("#at-conv .chip.ativo")
+    assert pg.inner_text("#at-conv .chip.ativo") == "PAX"
+    pg.keyboard.press("Escape")
+
+    # tratamento "nenhum" fica salvo
+    pg.click("a[data-rota=config]")
+    pg.select_option("#c-trat", "")
+    pg.click("#c-salvar-cons")
+    pg.wait_for_selector("text=Dados do consultório salvos")
+    pg.click("a[data-rota=inicio]")
+    pg.wait_for_selector("h1:has-text(', Ana')")
+    assert "Dra." not in pg.inner_text("h1") and "Dra." not in pg.inner_text("#marca-sub")
 
     # configurações: modo dev com registros
     pg.click("a[data-rota=config]")
