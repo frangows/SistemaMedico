@@ -36,7 +36,17 @@ class GH(BaseHTTPRequestHandler):
 
     def do_GET(self):
         base = f"http://127.0.0.1:{self.server.server_port}"
-        if self.path.startswith("/repos/"):
+        if self.path.startswith("/repos/") and "?per_page" in self.path:  # lista (canal de teste)
+            def rel(tag, pre, com_arquivos=True):
+                return {"tag_name": tag, "prerelease": pre, "draft": False, "body": f"notas {tag}",
+                        "published_at": "2026-12-21T10:00:00Z", "html_url": base,
+                        "assets": [{"name": "Consultorio_x.zip", "size": len(ESTADO["zip"]), "browser_download_url": base + "/zip"},
+                                   {"name": "Consultorio_x.zip.sha256", "size": 90, "browser_download_url": base + "/sha"}]
+                        if com_arquivos else []}
+            corpo = json.dumps([rel("v0.5.0", True, com_arquivos=False),  # ainda compilando
+                                rel("v0.4.0", True), rel("v0.3.0", False),
+                                dict(rel("v0.9.0", True), draft=True)]).encode()
+        elif self.path.startswith("/repos/"):
             if ESTADO["404"]:
                 return self.send_error(404)
             corpo = json.dumps({
@@ -82,6 +92,14 @@ def test_versoes():
         assert False
     except atualizacao.ErroAtualizacao:
         pass
+
+
+def test_canal_de_teste():
+    teste = atualizacao.verificar("eu/consultorio", "0.2.0", url_api=API, canal_teste=True)
+    assert teste["versao"] == "0.4.0" and teste["teste"] is True  # ignora rascunho e a sem arquivos
+    assert atualizacao.verificar("eu/consultorio", "0.4.0", url_api=API, canal_teste=True) is None
+    normal = verificar()
+    assert normal["versao"] == "0.3.0" and normal["teste"] is False  # canal normal: só definitivas
 
 
 def test_download_ok():

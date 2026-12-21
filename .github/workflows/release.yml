@@ -1,16 +1,25 @@
-# Publica uma versão nova quando você envia uma tag "v*":
-#   1. altere VERSAO em app/version.py (ex.: "0.3.0") e escreva as novidades em NOVIDADES.md
-#   2. git commit -am "Versão 0.3.0" && git tag v0.3.0 && git push && git push --tags
-# O GitHub compila no Windows e cria a Release com o .zip e o .sha256.
-# O sistema da médica encontra a versão nova sozinho.
+# Publicação de versões
+#
+# • Envio para o main com VERSAO nova (app/version.py)  →  compila no Windows e
+#   publica como PRÉ-RELEASE (versão de teste). Só computadores com
+#   dados\modo_dev.txt recebem. Envios sem mudar a versão não publicam nada.
+# • Para liberar para a médica: abra a pré-release no GitHub, desmarque
+#   "Set as a pre-release", marque "Set as the latest release" e salve.
+# • Tag "v*" enviada manualmente  →  publica direto como versão definitiva.
 name: Publicar versão
 
 on:
   push:
+    branches: [main]
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: publicar-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   windows:
@@ -18,31 +27,52 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Ler versão e decidir o que publicar
+        id: v
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = (Select-String -Path app/version.py -Pattern '^VERSAO = "(.+)"').Matches[0].Groups[1].Value
+          $repo = (Select-String -Path app/version.py -Pattern '^REPO_GITHUB = "(.+)"').Matches[0].Groups[1].Value
+          if ($repo -ne "${{ github.repository }}") { throw "REPO_GITHUB ($repo) deve ser ${{ github.repository }}" }
+          "versao=$v" >> $env:GITHUB_OUTPUT
+          if ("${{ github.ref_type }}" -eq "tag") {
+            if ("v$v" -ne "${{ github.ref_name }}") { throw "A tag ${{ github.ref_name }} não bate com VERSAO = $v" }
+            "teste=false" >> $env:GITHUB_OUTPUT
+            "publicar=true" >> $env:GITHUB_OUTPUT
+          } else {
+            gh release view "v$v" --repo "${{ github.repository }}" *> $null
+            if ($LASTEXITCODE -eq 0) {
+              Write-Host "A versão $v já foi publicada; nada a fazer."
+              "publicar=false" >> $env:GITHUB_OUTPUT
+            } else {
+              Write-Host "Versão nova $v: será publicada como pré-release."
+              "publicar=true" >> $env:GITHUB_OUTPUT
+            }
+            "teste=true" >> $env:GITHUB_OUTPUT
+          }
+          exit 0
+
       - uses: actions/setup-python@v5
+        if: steps.v.outputs.publicar == 'true'
         with:
           python-version: "3.12"
 
-      - name: Conferir versão e repositório
-        shell: pwsh
-        run: |
-          $v = (Select-String -Path app/version.py -Pattern '^VERSAO = "(.+)"').Matches[0].Groups[1].Value
-          if ("v$v" -ne "${{ github.ref_name }}") { throw "A tag ${{ github.ref_name }} não bate com VERSAO = $v em app/version.py" }
-          $repo = (Select-String -Path app/version.py -Pattern '^REPO_GITHUB = "(.+)"').Matches[0].Groups[1].Value
-          if ($repo -ne "${{ github.repository }}") { throw "REPO_GITHUB ($repo) deve ser ${{ github.repository }}" }
-
-      - name: Nome da versão
-        id: nome
-        shell: pwsh
-        run: '"versao=" + "${{ github.ref_name }}".TrimStart("v") >> $env:GITHUB_OUTPUT'
-
-      - name: Gerar executável
+      - name: Gerar executável (com testes)
+        if: steps.v.outputs.publicar == 'true'
         shell: cmd
         run: build.bat
 
       - name: Publicar Release
+        if: steps.v.outputs.publicar == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          name: Versão ${{ steps.nome.outputs.versao }}
+          tag_name: v${{ steps.v.outputs.versao }}
+          target_commitish: ${{ github.sha }}
+          name: Versão ${{ steps.v.outputs.versao }}
+          prerelease: ${{ steps.v.outputs.teste == 'true' }}
+          make_latest: ${{ steps.v.outputs.teste == 'true' && 'false' || 'true' }}
           body_path: NOVIDADES.md
           files: |
             dist/Consultorio_v*.zip

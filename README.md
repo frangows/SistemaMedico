@@ -81,13 +81,21 @@ Situações de um atendimento: **Pago**, **Parcial** (falta parte), **A receber*
 3. Envie o projeto: `git init`, `git add .`, `git commit -m "Versão 0.2.0"`,
    `git remote add origin ...`, `git push -u origin main`.
 
-**Publicar uma versão nova:**
-1. Altere `VERSAO` em `app/version.py` (ex.: `"0.3.0"`).
-2. Escreva as novidades em `NOVIDADES.md`, em linguagem simples, uma por linha
-   começando com `- `. É isso que a médica lê antes de atualizar.
-3. `git commit -am "Versão 0.3.0"` → `git tag v0.3.0` → `git push` → `git push --tags`
-4. O GitHub Actions (`.github/workflows/release.yml`) confere a versão, compila no
-   Windows e publica a Release com `Consultorio_v0.3.0.zip` e o `.sha256`.
+**Publicar uma versão nova (fluxo com canal de teste):**
+1. Altere `VERSAO` em `app/version.py` (ex.: `"0.3.0"`) e escreva as novidades em
+   `NOVIDADES.md` (linguagem simples, uma por linha começando com `- `).
+2. Envie para o `main`. O GitHub Actions compila no Windows, roda os testes e
+   publica automaticamente como **pré-release** (versão de teste). Envios sem
+   mudar a versão não publicam nada.
+3. **Computador de teste:** crie o arquivo vazio `dados\modo_dev.txt` na pasta do
+   programa. Isso liga o **modo desenvolvedor**: o sistema passa a receber também
+   as pré-releases (confere a cada 10 min) e mostra os registros em
+   Configurações › Sobre. O computador da médica (sem o arquivo) ignora pré-releases.
+4. **Liberar para a médica:** abra a pré-release em
+   https://github.com/frangows/SistemaMedico/releases, clique em editar (lápis),
+   desmarque **"Set as a pre-release"**, marque **"Set as the latest release"** e salve.
+
+(Ainda dá para publicar direto como definitiva enviando uma tag `v0.3.0`.)
 
 **No computador da médica:** ao abrir, o sistema consulta a última Release (no
 máximo a cada 6 h). Havendo versão nova, aparece um aviso no Início e no menu.

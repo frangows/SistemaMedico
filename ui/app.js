@@ -251,7 +251,10 @@ function entrar() {
     estado.atualizado_de = '';
   }
   setTimeout(() => verificarAtualizacao(false), 2500);
+  if (estado.modo_dev) $('#marca-sub').textContent += ' · modo dev';
 }
+// confere de tempos em tempos (no servidor: a cada 6 h; no modo desenvolvedor, a cada 10 min)
+setInterval(() => { if (!$('#app').hidden) verificarAtualizacao(false); }, 10 * 60000);
 
 async function bloquear(avisarServidor = true) {
   if (avisarServidor) try { await chamar('bloquear'); } catch { }
@@ -1008,6 +1011,12 @@ async function paginaConfig(ancora) {
           <p>Versão <b>${esc(c.versao)}</b></p>
           <p class="mudo pequeno" style="word-break:break-all;margin-top:4px">Pasta do programa: ${esc(c.pasta_programa)}</p>
           <div class="linha-acoes"><button class="btn-sec" id="c-atu">${icone('baixar')} Verificar atualizações</button></div>
+          ${estado.modo_dev ? `
+          <div class="faixa info" style="margin-top:16px">${icone('ajustes')}<span><b>Modo desenvolvedor ativo</b> — este computador recebe também as versões de teste (pré-releases). Para desligar, apague <code>dados\\modo_dev.txt</code>.</span></div>
+          <div class="linha-acoes">
+            <button class="btn-sec" data-log="sistema">${icone('recibo')} Registro do sistema</button>
+            <button class="btn-sec" data-log="atualizacao">${icone('recibo')} Registro de atualizações</button>
+          </div>` : ''}
         </div>
       </div>
       </div></div>
@@ -1023,6 +1032,19 @@ async function paginaConfig(ancora) {
     } catch (e) { erroAviso(e); }
   };
   $('#c-pin').onclick = modalAlterarPin;
+  $$('[data-log]').forEach(b => b.onclick = async () => {
+    try {
+      const r = await chamar('logs_ler', b.dataset.log);
+      const m = abrirModal({
+        titulo: b.dataset.log === 'sistema' ? 'Registro do sistema' : 'Registro de atualizações', largo: true,
+        corpo: `<p class="mudo pequeno" style="margin-bottom:8px;word-break:break-all">${esc(r.caminho)}</p>
+          <pre id="log-txt" style="max-height:60vh;overflow:auto;background:#0f172a;color:#e2e8f0;padding:14px;border-radius:10px;font-size:12px;white-space:pre-wrap;word-break:break-all">${esc(r.texto)}</pre>`,
+        botoes: [{ texto: `${icone('copiar')} Copiar`, acao: () => { copiar(r.texto); return false; } },
+                 { texto: 'Fechar', classe: 'btn', principal: true }],
+      });
+      const pre = $('#log-txt', m.el); pre.scrollTop = pre.scrollHeight;
+    } catch (e) { erroAviso(e); }
+  });
   $('#c-atu').onclick = async e => {
     e.currentTarget.disabled = true;
     try {
@@ -1290,7 +1312,7 @@ async function verificarAtualizacao(forcar) {
   novaVersao = r.nova; podeInstalar = r.pode_instalar;
   const b = $('#btn-atualizacao');
   if (novaVersao) {
-    b.innerHTML = `${icone('estrela')}<span>Nova versão ${esc(novaVersao.versao)}</span>`;
+    b.innerHTML = `${icone('estrela')}<span>Nova versão ${esc(novaVersao.versao)}${novaVersao.teste ? ' (teste)' : ''}</span>`;
     b.hidden = false;
     b.onclick = modalAtualizacao;
     if (location.hash === '#/inicio' && !$('#i-atualizar') && !$('#modais').children.length) rota();
@@ -1310,6 +1332,7 @@ function modalAtualizacao() {
   const m = abrirModal({
     titulo: `Nova versão ${n.versao}`,
     corpo: `
+      ${n.teste ? `<div class="faixa alerta" style="margin-bottom:12px">${icone('ajustes')}<span><b>Versão de teste</b> (pré-release) — aparece só porque o modo desenvolvedor está ativo.</span></div>` : ''}
       <p class="mudo" style="margin-bottom:12px">Você está na versão ${esc(estado.versao)}${n.publicada ? ` · publicada em ${dataBR(n.publicada)}` : ''}. O que há de novo:</p>
       ${notasHtml(n.notas)}
       <div id="atu-passos" style="margin-top:18px">

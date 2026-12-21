@@ -52,14 +52,36 @@ def disponivel() -> bool:
     return bool(getattr(sys, "frozen", False)) and os.name == "nt"
 
 
+def _info_da_release(dados: dict) -> dict | None:
+    """Extrai os dados úteis de uma Release; None se faltar o .zip ou o .sha256."""
+    assets = {a["name"]: a for a in dados.get("assets", [])}
+    zip_ = next((a for n, a in assets.items() if n.lower().endswith(".zip") and n.startswith("Consultorio")), None)
+    if not zip_:
+        return None
+    sha = assets.get(zip_["name"] + ".sha256")
+    if not sha:
+        return None
+    tag = dados.get("tag_name", "")
+    return {"versao": tag.lstrip("vV"), "tag": tag, "notas": (dados.get("body") or "").strip(),
+            "publicada": (dados.get("published_at") or "")[:10], "pagina": dados.get("html_url", ""),
+            "url_zip": zip_["browser_download_url"], "nome_zip": zip_["name"],
+            "tamanho": zip_.get("size", 0), "url_sha": sha["browser_download_url"],
+            "teste": bool(dados.get("prerelease"))}
+
+
 def verificar(repo: str = REPO_GITHUB, versao_atual: str = VERSAO,
-              url_api: str = "https://api.github.com") -> dict | None:
-    """Retorna dados da versão nova, ou None se já está na mais recente."""
+              url_api: str = "https://api.github.com", canal_teste: bool = False) -> dict | None:
+    """Retorna dados da versão nova, ou None se já está na mais recente.
+
+    Canal normal: só versões definitivas (/releases/latest).
+    Canal de teste (modo desenvolvedor): também pré-releases — pega a maior versão.
+    """
     repo = (repo or "").strip().strip("/")
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
         raise ErroAtualizacao("Repositório de atualização não configurado.")
+    url = f"{url_api}/repos/{repo}/releases" + ("?per_page=15" if canal_teste else "/latest")
     try:
-        with _abrir(f"{url_api}/repos/{repo}/releases/latest") as r:
+        with _abrir(url) as r:
             dados = json.load(r)
     except urllib.error.HTTPError as e:
         if e.code == 404:
@@ -67,20 +89,23 @@ def verificar(repo: str = REPO_GITHUB, versao_atual: str = VERSAO,
         raise ErroAtualizacao(f"GitHub respondeu com erro {e.code}.")
     except (urllib.error.URLError, TimeoutError, OSError):
         raise ErroAtualizacao("Sem conexão com a internet para verificar atualizações.")
-    tag = dados.get("tag_name", "")
-    if versao_tupla(tag) <= versao_tupla(versao_atual):
-        return None
-    assets = {a["name"]: a for a in dados.get("assets", [])}
-    zip_ = next((a for n, a in assets.items() if n.lower().endswith(".zip") and n.startswith("Consultorio")), None)
-    if not zip_:
-        raise ErroAtualizacao(f"A versão {tag} não tem o arquivo .zip anexado.")
-    sha = assets.get(zip_["name"] + ".sha256")
-    if not sha:
-        raise ErroAtualizacao(f"A versão {tag} não tem o arquivo .sha256 anexado.")
-    return {"versao": tag.lstrip("vV"), "tag": tag, "notas": (dados.get("body") or "").strip(),
-            "publicada": (dados.get("published_at") or "")[:10], "pagina": dados.get("html_url", ""),
-            "url_zip": zip_["browser_download_url"], "nome_zip": zip_["name"],
-            "tamanho": zip_.get("size", 0), "url_sha": sha["browser_download_url"]}
+    if canal_teste:
+        candidatas = [r for r in dados if not r.get("draft")]
+    else:
+        candidatas = [dados]
+    melhor = None
+    for rel in candidatas:
+        tag = rel.get("tag_name", "")
+        if versao_tupla(tag) <= versao_tupla(versao_atual):
+            continue
+        info = _info_da_release(rel)
+        if info is None:
+            if not canal_teste:
+                raise ErroAtualizacao(f"A versão {tag} ainda não tem os arquivos anexados.")
+            continue  # pré-release ainda compilando
+        if melhor is None or versao_tupla(tag) > versao_tupla(melhor["tag"]):
+            melhor = info
+    return melhor
 
 
 def baixar(info: dict, progresso=lambda feito, total: None) -> str:

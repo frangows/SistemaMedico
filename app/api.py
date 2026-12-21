@@ -74,6 +74,11 @@ class Api:
     def _definir_janela(self, janela) -> None:
         self._janela = janela
 
+    @staticmethod
+    def _modo_dev() -> bool:
+        """Modo desenvolvedor: existe o arquivo dados/modo_dev.txt (só no computador de teste)."""
+        return os.path.isfile(os.path.join(paths.PASTA_DADOS, "modo_dev.txt"))
+
     @property
     def _db(self) -> Banco:
         return self._banco
@@ -89,6 +94,7 @@ class Api:
                 "tratamento": self._db.get("tratamento", "Dra."),
                 "pin_tamanho": int(self._db.get("pin_tamanho", "0") or 0),
                 "atualizado_de": self._atualizado_de,
+                "modo_dev": self._modo_dev(),
                 "versao": VERSAO}
 
     @endpoint(publico=True)
@@ -414,16 +420,36 @@ class Api:
     @endpoint()
     def atualizacao_verificar(self, forcar=False):
         import time
-        if forcar or time.time() - self._atu_verificado > 6 * 3600:
+        dev = self._modo_dev()
+        intervalo = 10 * 60 if dev else 6 * 3600
+        if forcar or time.time() - self._atu_verificado > intervalo or dev != getattr(self, "_atu_dev", None):
+            self._atu_dev = dev
             try:
-                self._atu_info = atualizacao.verificar()
+                self._atu_info = atualizacao.verificar(canal_teste=dev)
             except atualizacao.ErroAtualizacao as e:
                 if forcar:
                     raise ValueError(str(e))
                 log.info("Verificação de atualização: %s", e)
-                return {"atual": VERSAO, "nova": None, "pode_instalar": atualizacao.disponivel()}
+                return {"atual": VERSAO, "nova": None, "pode_instalar": atualizacao.disponivel(),
+                        "modo_dev": dev}
             self._atu_verificado = time.time()
-        return {"atual": VERSAO, "nova": self._atu_info, "pode_instalar": atualizacao.disponivel()}
+        return {"atual": VERSAO, "nova": self._atu_info, "pode_instalar": atualizacao.disponivel(),
+                "modo_dev": dev}
+
+    @endpoint()
+    def logs_ler(self, nome):
+        """Modo desenvolvedor: últimas linhas de um registro."""
+        if not self._modo_dev():
+            raise ValueError("Disponível só no modo desenvolvedor.")
+        arquivos = {"sistema": "sistema.log", "atualizacao": "atualizacao.log"}
+        if nome not in arquivos:
+            raise ValueError("Registro desconhecido.")
+        caminho = os.path.join(paths.PASTA_LOGS, arquivos[nome])
+        if not os.path.isfile(caminho):
+            return {"caminho": caminho, "texto": "(registro vazio)"}
+        with open(caminho, encoding="utf-8", errors="replace") as f:
+            linhas = f.readlines()[-400:]
+        return {"caminho": caminho, "texto": "".join(linhas)}
 
     @endpoint()
     def atualizacao_baixar(self):
