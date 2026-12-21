@@ -44,6 +44,15 @@ class InstanciaUnica:
             self.ok = False
 
 
+def limpar_cache_janela() -> None:
+    """Apaga o cache do WebView2 (arquivos da interface), mantendo o resto."""
+    import shutil
+    base = os.path.join(paths.PASTA_DADOS, "webview", "EBWebView", "Default")
+    for nome in ("Cache", "Code Cache", "GPUCache", "Service Worker"):
+        shutil.rmtree(os.path.join(base, nome), ignore_errors=True)
+    logging.info("Cache da janela limpo após atualização")
+
+
 def mensagem_erro(texto: str) -> None:
     if os.name == "nt":
         import ctypes
@@ -67,6 +76,8 @@ def main() -> int:
         return 0
 
     api = Api(paths.ARQUIVO_DB)
+    if api._atualizado_de:
+        limpar_cache_janela()  # versão nova: não reaproveitar a interface antiga guardada em cache
     janela = webview.create_window(
         NOME_APP, url=os.path.join(pasta_recursos(), "ui", "index.html"), js_api=api,
         width=1280, height=820, min_size=(1000, 680), maximized=True,

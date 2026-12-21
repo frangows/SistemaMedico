@@ -25,10 +25,12 @@ for /f "tokens=2 delims==" %%v in ('findstr /b "VERSAO" app\version.py') do set 
 set VERSAO=%VERSAO: =%
 set VERSAO=%VERSAO:"=%
 
+python tools\preparar_ui.py || goto :erro
+
 echo Gerando executavel da versao %VERSAO%...
 pyinstaller --noconfirm --clean --windowed --onedir ^
     --name Consultorio ^
-    --add-data "ui;ui" ^
+    --add-data "build_ui\ui;ui" ^
     --exclude-module tkinter ^
     main.py || goto :erro
 

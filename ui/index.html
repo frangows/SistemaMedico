@@ -5,7 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Consultório</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="estilo.css">
+<script>
+  // versão no endereço dos arquivos: uma versão nova nunca usa arquivos antigos do cache
+  // "__VERSAO__" é trocado pelo número da versão na compilação (tools/preparar_ui.py)
+  window.VERSAO_UI = '__VERSAO__'.indexOf('__') === 0 ? String(Date.now()) : '__VERSAO__';
+  document.write('<link rel="stylesheet" href="estilo.css?v=' + window.VERSAO_UI + '">');
+</script>
 </head>
 <body>
   <div id="faixa-dev"><span>⚠ Modo desenvolvedor</span><span style="font-weight:500;text-transform:none;letter-spacing:0">recebendo versões de teste ·</span><span id="faixa-dev-versao"></span></div>
@@ -43,8 +48,10 @@
   <div id="avisos" aria-live="polite"></div>
   <div id="impressao"></div>
 
-  <script src="icones.js"></script>
-  <script src="app.js"></script>
-  <script src="atendimentos.js"></script>
+  <script>
+    ['icones.js', 'app.js', 'atendimentos.js'].forEach(function (f) {
+      document.write('<script src="' + f + '?v=' + window.VERSAO_UI + '"><\/script>');
+    });
+  </script>
 </body>
 </html>

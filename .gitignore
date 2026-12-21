@@ -6,3 +6,4 @@ dist/
 dados/
 backups_locais/
 logs/
+build_ui/
