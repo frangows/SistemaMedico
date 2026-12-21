@@ -232,6 +232,11 @@ let ultimoUso = Date.now();
 async function iniciar() {
   aplicarIcones();
   estado = await chamar('estado');
+  if (estado.modo_dev) {
+    document.body.classList.add('modo-dev');
+    $('#faixa-dev-versao').textContent = 'v' + estado.versao;
+    document.title = '[DEV] ' + document.title;
+  }
   if (!estado.configurado) return assistente();
   if (!estado.liberado) return telaPin();
   entrar();
@@ -251,7 +256,6 @@ function entrar() {
     estado.atualizado_de = '';
   }
   setTimeout(() => verificarAtualizacao(false), 2500);
-  if (estado.modo_dev) $('#marca-sub').textContent += ' · modo dev';
 }
 // confere de tempos em tempos (no servidor: a cada 6 h; no modo desenvolvedor, a cada 10 min)
 setInterval(() => { if (!$('#app').hidden) verificarAtualizacao(false); }, 10 * 60000);
@@ -634,6 +638,7 @@ async function paginaInicio() {
         </div>
       </div>
       ${d.backup.nivel === 'alerta' ? `<div class="faixa alerta" style="margin-bottom:20px">${icone('alerta')}<span>${esc(d.backup.mensagem)}</span><a class="btn-sec" href="#/config/backup">Resolver</a></div>` : ''}
+      ${d.a_receber.vencidos_qtd ? `<div class="faixa perigo" style="margin-bottom:20px">${icone('alerta')}<span><b>${d.a_receber.vencidos_qtd} recebimento(s) vencido(s)</b> · ${moeda(d.a_receber.vencidos_valor)}</span><a class="btn-sec" href="#/atendimentos" data-areceber>Ver contas a receber</a></div>` : ''}
       ${novaVersao ? `<div class="faixa info" style="margin-bottom:20px">${icone('estrela')}<span>Nova versão <b>${esc(novaVersao.versao)}</b> do sistema disponível.</span><button class="btn-sec" id="i-atualizar">Ver novidades</button></div>` : ''}
       <div class="busca-grande" style="margin-bottom:24px">
         ${icone('busca')}
@@ -643,7 +648,7 @@ async function paginaInicio() {
       <div class="grade-4" style="margin-bottom:20px">
         <a class="card numero" href="#/atendimentos">${icone('agenda')}<div><div class="valor">${d.atendimentos_hoje.length}</div><div class="rotulo">Atendimentos hoje</div>${hojeTot ? `<div class="sub">${moeda(hojeTot)}</div>` : ''}</div></a>
         <a class="card numero" href="#/atendimentos">${icone('dinheiro')}<div><div class="valor">${moeda(d.mes.liquido)}</div><div class="rotulo">Recebido no mês (líquido)</div>${d.mes.recebido ? `<div class="sub">bruto ${moeda(d.mes.recebido)}</div>` : ''}</div></a>
-        <a class="card numero" href="#/atendimentos" data-areceber>${icone('ampulheta')}<div><div class="valor" ${d.a_receber.valor ? 'style="color:var(--atencao)"' : ''}>${moeda(d.a_receber.valor)}</div><div class="rotulo">A receber</div>${d.a_receber.qtd ? `<div class="sub">${d.a_receber.qtd} atendimento(s)</div>` : ''}</div></a>
+        <a class="card numero" href="#/atendimentos" data-areceber>${icone('ampulheta')}<div><div class="valor" ${d.a_receber.valor ? 'style="color:var(--atencao)"' : ''}>${moeda(d.a_receber.valor)}</div><div class="rotulo">A receber</div>${d.a_receber.qtd ? `<div class="sub" ${d.a_receber.vencidos_qtd ? 'style="color:var(--perigo)"' : ''}>${d.a_receber.vencidos_qtd ? `${d.a_receber.vencidos_qtd} vencido(s) · ` : ''}${d.a_receber.qtd} em aberto</div>` : ''}</div></a>
         <a class="card numero" href="#/pacientes">${icone('pessoas')}<div><div class="valor">${c.ativos}</div><div class="rotulo">Pacientes ativos</div>${c.medicacao ? `<div class="sub">${c.medicacao} com medicação contínua</div>` : ''}</div></a>
       </div>
       <div class="grade-2">
@@ -688,7 +693,7 @@ async function paginaInicio() {
   });
   $$('#conteudo [data-at]').forEach(el => el.onclick = () => abrirAtendimento(el.dataset.at));
   $$('#conteudo [data-zap]').forEach(b => b.onclick = () => chamar('abrir_whatsapp', b.dataset.zap).catch(erroAviso));
-  $('[data-areceber]').onclick = () => { atFiltro = 'a_receber'; };
+  $$('[data-areceber]').forEach(a => a.onclick = () => { atFiltro = 'a_receber'; });
   ligarBuscaInicio();
   atualizarStatusBackup(d.backup);
 }

@@ -406,6 +406,15 @@ class Api:
         return self._db.registrar_pagamento(int(aid), pagamento)
 
     @endpoint()
+    def vencimento_alterar(self, aid, vencimento):
+        self._db.alterar_vencimento(int(aid), vencimento)
+        return True
+
+    @endpoint()
+    def contas_a_receber(self, busca=""):
+        return {"lista": self._db.contas_a_receber(busca), "total": self._db.total_a_receber()}
+
+    @endpoint()
     def pagamento_excluir(self, pag_id):
         self._db.excluir_pagamento(int(pag_id))
         return True

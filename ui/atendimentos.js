@@ -40,6 +40,20 @@ function campoMoeda(input, centavos = 0) {
   return input;
 }
 
+function somarDias(iso, n) {
+  const [a, m, d] = iso.split('-').map(Number);
+  const dt = new Date(a, m - 1, d + n);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+}
+function textoVencimento(a) {
+  if (!a.falta || a.dias_vencimento == null) return '';
+  const d = a.dias_vencimento;
+  if (d < 0) return `vencido há ${-d} dia${d === -1 ? '' : 's'}`;
+  if (d === 0) return 'vence hoje';
+  if (d === 1) return 'vence amanhã';
+  return `vence ${dataBR(a.vencimento).slice(0, 5)}`;
+}
+
 const STATUS = {
   pago: ['ok', 'Pago'], a_receber: ['ampulheta', 'A receber'], parcial: ['ampulheta', 'Parcial'],
   sem_cobranca: ['ok', 'Sem cobrança'],
@@ -49,7 +63,10 @@ function statusBadge(a) {
   let t = txt;
   if (a.status === 'pago' && a.formas.length) t = 'Pago · ' + a.formas.join(' + ');
   if (a.status === 'parcial') t = `Falta ${moeda(a.falta)}`;
-  return `<span class="status ${a.status}">${icone(ic)}${esc(t)}</span>`;
+  const venc = textoVencimento(a);
+  if (venc) t += ' · ' + venc;
+  const nfp = a.nf_pendente ? ' · NF a emitir' : '';
+  return `<span class="status ${a.vencido ? 'vencido' : a.status}">${icone(a.vencido ? 'alerta' : ic)}${esc(t + nfp)}</span>`;
 }
 function descricaoAtendimento(a) {
   return [a.modalidade, a.convenio, a.nf ? 'com NF' : ''].filter(Boolean).map(esc).join(' · ');
@@ -102,8 +119,10 @@ async function formAtendimento({ pacienteId = null, atendimento = null } = {}) {
   const r = {
     paciente: d.paciente, data: ed?.data || d.hoje,
     modalidade: ed ? ed.modalidade : s.modalidade, convenio: ed ? ed.convenio : s.convenio,
-    nf: ed ? !!ed.nf : s.nf, pago: true, forma: s.forma || 'PIX', dividir: false,
+    nfModo: ed ? (ed.nf ? 'agora' : ed.nf_no_recebimento ? 'receb' : 'nao') : (s.nf ? 'agora' : 'nao'),
+    pago: true, forma: s.forma || 'PIX', dividir: false,
     forma2: null, obs: ed?.obs || '',
+    vencimento: ed?.vencimento || somarDias(d.hoje, 30),
   };
   const valorInicial = ed ? ed.valor : (s.valor || 0);
   const nomesMod = d.modalidades.map(m => m.nome);
@@ -135,8 +154,15 @@ async function formAtendimento({ pacienteId = null, atendimento = null } = {}) {
             <button type="button" class="link" id="at-dividir" style="margin-top:12px">${icone('mais')} Dividir em duas formas de pagamento</button>
           </div>
         </div>`}
+        <div class="bloco" id="at-receber-bloco" hidden>
+          <div class="rotulo-secao">Vencimento do valor a receber</div>
+          <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+            <input type="date" id="at-venc" value="${r.vencimento}" style="width:180px">
+            <div class="chips" id="at-venc-atalhos">${[7, 15, 30].map(n => `<button type="button" class="chip" data-dias="${n}">em ${n} dias</button>`).join('')}</div>
+          </div>
+        </div>
         <div class="bloco" style="display:flex;align-items:center;gap:20px;flex-wrap:wrap">
-          <label class="interruptor"><input type="checkbox" id="at-nf" ${r.nf ? 'checked' : ''}><span class="trilho"></span><span><b>Emiti nota fiscal</b></span></label>
+          <div id="at-nf-area"></div>
           <button type="button" class="link" id="at-obs-btn" style="margin-left:auto" ${r.obs ? 'hidden' : ''}>${icone('lapis')} Adicionar observação</button>
         </div>
         <div class="campo" id="at-obs-campo" ${r.obs ? '' : 'hidden'}><label>Observação</label><textarea id="at-obs" style="min-height:64px">${esc(r.obs)}</textarea></div>
@@ -165,7 +191,8 @@ async function formAtendimento({ pacienteId = null, atendimento = null } = {}) {
               selecionar('#at-mod', 'mod', r.modalidade = sg.modalidade);
               selecionar('#at-conv', 'conv', r.convenio = sg.convenio);
               if (sg.forma) selecionar('#at-formas', 'forma', r.forma = sg.forma);
-              r.nf = sg.nf; $('#at-nf', el).checked = sg.nf;
+              r.nfModo = sg.nf ? 'agora' : 'nao';
+              desenharNF();
               atualizar();
             }
             valor.focus();
@@ -174,7 +201,28 @@ async function formAtendimento({ pacienteId = null, atendimento = null } = {}) {
       };
       const selecionar = (sel, attr, v) => $$(`${sel} .chip`, el).forEach(c => c.classList.toggle('ativo', c.dataset[attr] === v));
       const valor = campoMoeda($('#at-valor', el), valorInicial);
-      valor.addEventListener('valor', () => { ajustarDivisao(); atualizar(); });
+      valor.addEventListener('valor', () => { ajustarDivisao(); desenharNF(); atualizar(); });
+      // valor a receber: vencimento + quando emitir a NF
+      const aReceber = () => valor.obter() > 0 && (ed ? valor.obter() > (ed.pago || 0) : !r.pago);
+      const desenharNF = () => {
+        const area = $('#at-nf-area', el);
+        if (aReceber()) {
+          area.innerHTML = `<div class="rotulo-secao" style="margin-bottom:8px">Nota fiscal</div>
+            <div class="segmentos" id="at-nf-seg">${[['agora', 'Emiti agora'], ['receb', 'Emitir no recebimento'], ['nao', 'Sem NF']]
+              .map(([k, t]) => `<button type="button" data-nf="${k}" class="${r.nfModo === k ? 'ativo' : ''}">${t}</button>`).join('')}</div>`;
+          $$('#at-nf-seg button', area).forEach(b => b.onclick = () => { r.nfModo = b.dataset.nf; desenharNF(); atualizar(); });
+        } else {
+          if (r.nfModo === 'receb') r.nfModo = 'agora';  // pago agora: a NF sai agora
+          area.innerHTML = `<label class="interruptor"><input type="checkbox" id="at-nf" ${r.nfModo === 'agora' ? 'checked' : ''}><span class="trilho"></span><span><b>Emiti nota fiscal</b></span></label>`;
+          $('#at-nf', area).onchange = e => { r.nfModo = e.target.checked ? 'agora' : 'nao'; atualizar(); };
+        }
+        $('#at-receber-bloco', el).hidden = !aReceber();
+      };
+      $('#at-venc', el).onchange = e => { r.vencimento = e.target.value; atualizar(); };
+      $$('#at-venc-atalhos .chip', el).forEach(c => c.onclick = () => {
+        r.vencimento = somarDias(r.data, Number(c.dataset.dias));
+        $('#at-venc', el).value = r.vencimento; atualizar();
+      });
       $$('#at-mod .chip', el).forEach(c => c.onclick = () => {
         r.modalidade = r.modalidade === c.dataset.mod ? null : c.dataset.mod;
         selecionar('#at-mod', 'mod', r.modalidade);
@@ -186,7 +234,6 @@ async function formAtendimento({ pacienteId = null, atendimento = null } = {}) {
         r.convenio = r.convenio === c.dataset.conv ? null : c.dataset.conv;
         selecionar('#at-conv', 'conv', r.convenio);
       });
-      $('#at-nf', el).onchange = e => { r.nf = e.target.checked; atualizar(); };
       $('#at-data', el).onchange = e => { r.data = e.target.value; atualizar(); };
       $('#at-obs-btn', el).onclick = () => { $('#at-obs-btn', el).hidden = true; $('#at-obs-campo', el).hidden = false; $('#at-obs', el).focus(); };
 
@@ -200,7 +247,7 @@ async function formAtendimento({ pacienteId = null, atendimento = null } = {}) {
           $$('#at-pago button', el).forEach(b => b.classList.toggle('ativo', (b.dataset.p === '1') === r.pago));
           $('#at-pag-corpo', el).hidden = !r.pago;
         };
-        $$('#at-pago button', el).forEach(b => b.onclick = () => { r.pago = b.dataset.p === '1'; seg(); atualizar(); });
+        $$('#at-pago button', el).forEach(b => b.onclick = () => { r.pago = b.dataset.p === '1'; seg(); desenharNF(); atualizar(); });
         seg();
         $$('#at-formas .chip', el).forEach(c => c.onclick = () => { r.forma = c.dataset.forma; selecionar('#at-formas', 'forma', r.forma); atualizar(); });
         $('#at-dividir', el).onclick = () => {
@@ -228,19 +275,23 @@ async function formAtendimento({ pacienteId = null, atendimento = null } = {}) {
       const atualizar = debounce(async () => {
         const v = valor.obter();
         const pags = ed ? (ed.pagamentos || []) : pagamentos();
-        const c = await chamar('atendimento_calcular', r.data, v, r.nf, pags);
+        const nf = r.nfModo === 'agora';
+        const c = await chamar('atendimento_calcular', r.data, v, nf, pags);
         const linhas = [`<div class="l"><span>Valor da consulta</span><span>${moeda(v)}</span></div>`];
         if (c.taxas) linhas.push(`<div class="l"><span>Taxa da maquininha</span><span>−${moeda(c.taxas)}</span></div>`);
-        if (r.nf && v) linhas.push(`<div class="l"><span>ISS (${pct(c.aliq_iss)}%)</span><span>−${moeda(c.iss)}</span></div>`);
+        if (nf && v) linhas.push(`<div class="l"><span>ISS (${pct(c.aliq_iss)}%)</span><span>−${moeda(c.iss)}</span></div>`);
+        if (r.nfModo === 'receb' && v) linhas.push(`<div class="l"><span>ISS</span><span>calculado quando a NF for emitida</span></div>`);
         if (!v) linhas.push(`<div class="l total"><span>Atendimento sem cobrança</span><span></span></div>`);
-        else if (!c.pago) linhas.push(`<div class="l total ambar"><span>Fica a receber</span><span>${moeda(v)}</span></div>`);
+        else if (!c.pago && !ed) linhas.push(`<div class="l total ambar"><span>Fica a receber · vence ${dataBR(r.vencimento)}</span><span>${moeda(v)}</span></div>`);
+        else if (ed && v > (ed.pago || 0)) linhas.push(`<div class="l total ambar"><span>Em aberto · vence ${dataBR(r.vencimento)}</span><span>${moeda(v - (ed.pago || 0))}</span></div>`);
         else {
           linhas.push(`<div class="l total verde"><span>Você recebe</span><span>${moeda(c.liquido)}</span></div>`);
           if (c.falta) linhas.push(`<div class="l" style="color:var(--atencao)"><span>Ainda falta receber</span><span>${moeda(c.falta)}</span></div>`);
         }
         $('#at-conta', el).innerHTML = linhas.join('');
       }, 80);
-      r._valor = valor; r._pags = pagamentos;
+      r._valor = valor; r._pags = pagamentos; r._aReceber = aReceber;
+      desenharNF();
       desenharPaciente();
       atualizar();
       if (r.paciente) setTimeout(() => valor.focus(), 50);
@@ -252,7 +303,9 @@ async function formAtendimento({ pacienteId = null, atendimento = null } = {}) {
     const v = r._valor.obter();
     const dados = {
       paciente_id: r.paciente.id, data: r.data, modalidade: r.modalidade, convenio: r.convenio,
-      valor: v, nf: r.nf, obs: $('#at-obs', mm.el).value, pagamentos: r._pags(),
+      valor: v, nf: r.nfModo === 'agora', nf_no_recebimento: r.nfModo === 'receb',
+      vencimento: r._aReceber() ? r.vencimento : null,
+      obs: $('#at-obs', mm.el).value, pagamentos: r._pags(),
     };
     const id = await chamar('atendimento_salvar', dados, ed ? ed.id : null);
     mm.fechar();
@@ -266,7 +319,7 @@ async function formAtendimento({ pacienteId = null, atendimento = null } = {}) {
 }
 
 /* ------------------------------------------------------------- detalhe */
-async function abrirAtendimento(id) {
+async function abrirAtendimento(id, focarBaixa = false) {
   const a = await chamar('atendimento_obter', id);
   const formas = (await chamar('atendimento_dados', null)).formas;
   const m = abrirModal({
@@ -280,9 +333,12 @@ async function abrirAtendimento(id) {
         <div><div class="rotulo">Recebido</div><div class="v">${moeda(a.pago)}</div></div>
         <div><div class="rotulo">${a.falta ? 'Falta receber' : 'Situação'}</div><div class="v" style="color:${a.falta ? 'var(--atencao)' : 'var(--sucesso)'}">${a.falta ? moeda(a.falta) : (a.valor ? 'Quitado' : 'Sem cobrança')}</div></div>
         <div><div class="rotulo">Taxas da maquininha</div><div class="v">${moeda(a.taxas)}</div></div>
-        <div><div class="rotulo">ISS${a.nf ? ` (${pct(a.aliq_iss)}%)` : ''}</div><div class="v">${a.nf ? moeda(a.pago ? a.valor_iss : 0) : 'Sem NF'}</div></div>
+        <div><div class="rotulo">ISS${a.nf ? ` (${pct(a.aliq_iss)}%)` : ''}</div><div class="v">${a.nf ? moeda(a.pago ? a.valor_iss : 0) : a.nf_pendente ? 'NF a emitir' : 'Sem NF'}</div></div>
         <div><div class="rotulo">Você recebeu</div><div class="v" style="color:var(--sucesso)">${moeda(a.liquido)}</div></div>
       </div>
+      ${a.falta ? `<div class="faixa ${a.vencido ? 'perigo' : 'alerta'}" style="margin-top:14px">${icone(a.vencido ? 'alerta' : 'ampulheta')}
+        <span><b>${moeda(a.falta)}</b> a receber · vencimento <b>${dataBR(a.vencimento)}</b> (${esc(textoVencimento(a))})${a.nf_pendente ? ' · NF a emitir no recebimento' : ''}</span>
+        <button class="btn-sec" id="d-venc">Alterar vencimento</button></div>` : ''}
       ${a.obs ? `<div class="bloco" style="margin-top:14px;white-space:pre-wrap"><div class="rotulo-secao">Observação</div>${esc(a.obs)}</div>` : ''}
       <div class="rotulo-secao" style="margin-top:20px">Pagamentos</div>
       ${a.pagamentos.length ? `<table class="tabela-lista">${a.pagamentos.map(p => `<tr>
@@ -293,13 +349,18 @@ async function abrirAtendimento(id) {
         : `<p class="mudo">Nenhum pagamento registrado.</p>`}
       ${a.falta ? `
         <div class="bloco" style="margin-top:14px" id="d-novo">
-          <div class="rotulo-secao">Registrar pagamento</div>
+          <div class="rotulo-secao">Dar baixa (registrar recebimento)</div>
           <div class="chips formas" id="d-formas">${formas.map(f => `<button type="button" class="chip" data-forma="${esc(f)}">${esc(f)}</button>`).join('')}</div>
           <div class="form" style="margin-top:14px;grid-template-columns:1fr 1fr auto;align-items:end">
-            <div class="campo"><label>Valor</label><input id="d-valor" style="text-align:right"></div>
-            <div class="campo"><label>Data</label><input type="date" id="d-data" value="${hojeISO()}" max="${hojeISO()}"></div>
-            <button class="btn" id="d-registrar">${icone('ok')} Registrar</button>
-          </div></div>` : ''}`,
+            <div class="campo"><label>Valor recebido</label><input id="d-valor" style="text-align:right"></div>
+            <div class="campo"><label>Data do recebimento</label><input type="date" id="d-data" value="${hojeISO()}" min="${a.data}" max="${hojeISO()}"></div>
+            <button class="btn" id="d-registrar">${icone('ok')} Dar baixa</button>
+          </div>
+          ${!a.nf ? `<label class="interruptor" style="margin-top:14px"><input type="checkbox" id="d-nf" ${a.nf_pendente ? 'checked' : ''}><span class="trilho"></span>
+            <span><b>Emiti a nota fiscal agora</b><br><span class="mudo pequeno">O ISS é calculado com a alíquota da data do recebimento.</span></span></label>` : ''}
+          <div class="campo" id="d-novo-venc-campo" style="margin-top:14px;max-width:240px" hidden><label>Vencimento do restante</label>
+            <input type="date" id="d-novo-venc" value="${a.vencimento > hojeISO() ? a.vencimento : somarDias(hojeISO(), 30)}"></div>
+          </div>` : ''}`,
     botoes: [
       { texto: `${icone('lixo')} Excluir`, classe: 'btn-fantasma', acao: async mm => {
         if (!await confirmar('Excluir atendimento?', `O atendimento de ${esc(a.paciente)} em ${dataBR(a.data)} e seus pagamentos saem dos relatórios.`, { ok: 'Excluir', perigo: true })) return false;
@@ -322,15 +383,32 @@ async function abrirAtendimento(id) {
   if (a.falta) {
     let forma = null;
     const v = campoMoeda($('#d-valor', el), a.falta);
+    v.addEventListener('valor', () => { $('#d-novo-venc-campo', el).hidden = !(v.obter() > 0 && v.obter() < a.falta); });
+    $('#d-venc', el).onclick = () => {
+      abrirModal({
+        titulo: 'Alterar vencimento',
+        corpo: `<div class="campo" style="max-width:220px"><label>Novo vencimento</label><input type="date" id="nv-data" value="${a.vencimento}"></div>`,
+        botoes: [{ texto: 'Cancelar' }, { texto: 'Salvar', classe: 'btn', principal: true, acao: async mm => {
+          await chamar('vencimento_alterar', a.id, $('#nv-data', mm.el).value);
+          m.fechar(); aviso('Vencimento alterado'); abrirAtendimento(a.id); rota();
+        } }],
+      });
+    };
     $$('#d-formas .chip', el).forEach(c => c.onclick = () => {
       forma = c.dataset.forma;
       $$('#d-formas .chip', el).forEach(x => x.classList.toggle('ativo', x === c));
     });
+    if (focarBaixa) setTimeout(() => $('#d-novo', el)?.scrollIntoView({ block: 'nearest' }), 50);
     $('#d-registrar', el).onclick = async () => {
       try {
         if (!forma) throw new Error('Escolha a forma de pagamento.');
-        await chamar('pagamento_registrar', a.id, { forma, valor: v.obter(), data: $('#d-data', el).value });
-        m.fechar(); aviso('Pagamento registrado'); abrirAtendimento(a.id); rota();
+        const parcial = v.obter() < a.falta;
+        await chamar('pagamento_registrar', a.id, {
+          forma, valor: v.obter(), data: $('#d-data', el).value,
+          emitir_nf: !!$('#d-nf', el)?.checked,
+          novo_vencimento: parcial ? $('#d-novo-venc', el).value : null,
+        });
+        m.fechar(); aviso(parcial ? 'Recebimento parcial registrado' : 'Baixa registrada'); abrirAtendimento(a.id); rota();
       } catch (e) { m.erro(e.message); }
     };
   }
@@ -366,7 +444,8 @@ async function paginaAtendimentos() {
     const ini = `${ano}-${String(mes).padStart(2, '0')}-01`;
     const fim = `${ano}-${String(mes).padStart(2, '0')}-${String(new Date(ano, mes, 0).getDate()).padStart(2, '0')}`;
     const todos = atFiltro === 'a_receber';
-    const { lista, resumo, a_receber_total } = await chamar('atendimentos_listar', todos ? null : ini, todos ? null : fim, atFiltro, atBusca);
+    if (todos) return carregarContas();
+    const { lista, resumo, a_receber_total } = await chamar('atendimentos_listar', ini, fim, atFiltro, atBusca);
     $('#at-mes').textContent = `${MESES[mes - 1][0].toUpperCase() + MESES[mes - 1].slice(1)} de ${ano}`;
     $('#at-mesnav').hidden = todos;
     $('#at-abas').innerHTML = `<button data-f="todos" class="${!todos ? 'ativo' : ''}">Por mês</button>
@@ -398,6 +477,40 @@ async function paginaAtendimentos() {
           <div><div class="item-nome">${esc(a.paciente)}</div><div class="item-info">${descricaoAtendimento(a) || 'Consulta'}</div></div>
           <div class="valor-lado"><b>${moeda(a.valor)}</b>${statusBadge(a)}</div></div>`).join('')}</div></div>`).join('');
     $$('[data-at]', el).forEach(i => i.onclick = () => abrirAtendimento(i.dataset.at));
+  }
+  async function carregarContas() {
+    const { lista, total } = await chamar('contas_a_receber', atBusca);
+    $('#at-mesnav').hidden = true;
+    $('#at-abas').innerHTML = `<button data-f="todos">Por mês</button>
+      <button data-f="a_receber" class="ativo">A receber<span class="n">${total.qtd}</span></button>`;
+    $$('#at-abas button').forEach(b => b.onclick = () => { atFiltro = b.dataset.f; carregar(); });
+    const card = (ic, rot, val, sub, cor) => `<div class="card numero">${icone(ic)}<div><div class="valor" style="font-size:20px${cor ? ';color:' + cor : ''}">${val}</div><div class="rotulo">${rot}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div></div>`;
+    $('#at-resumo').innerHTML =
+      card('alerta', 'Vencidos', moeda(total.vencidos_valor), `${total.vencidos_qtd} atendimento(s)`, total.vencidos_qtd ? 'var(--perigo)' : '')
+      + card('ampulheta', 'Vencem em até 7 dias', moeda(total.semana_valor), `${total.semana_qtd} atendimento(s)`)
+      + card('dinheiro', 'Total em aberto', moeda(total.valor), `${total.qtd} atendimento(s)`);
+    const el = $('#at-lista');
+    if (!lista.length) {
+      el.innerHTML = `<div class="card"><div class="vazio-grande">${icone('ok')}<h3>Nada a receber</h3><p>Todos os atendimentos estão pagos.</p></div></div>`;
+      return;
+    }
+    const grupos = [['Vencidos', a => a.dias_vencimento < 0], ['Vencem hoje', a => a.dias_vencimento === 0],
+                    ['Próximos 7 dias', a => a.dias_vencimento > 0 && a.dias_vencimento <= 7],
+                    ['Mais adiante', a => a.dias_vencimento > 7 || a.dias_vencimento == null]];
+    el.innerHTML = grupos.map(([titulo, f]) => {
+      const itens = lista.filter(f);
+      if (!itens.length) return '';
+      return `<div class="dia"><h3><b ${titulo === 'Vencidos' ? 'style="color:var(--perigo)"' : ''}>${titulo}</b></h3>
+          <span>${itens.length} · ${moeda(itens.reduce((t, a) => t + a.falta, 0))}</span></div>
+        <div class="card"><div class="lista com-divisoria">${itens.map(a => `
+          <div class="item" data-at="${a.id}">${avatar(a.paciente)}
+            <div><div class="item-nome">${esc(a.paciente)}</div>
+              <div class="item-info">Atendimento ${dataBR(a.data)}${descricaoAtendimento(a) ? ' · ' + descricaoAtendimento(a) : ''} · vencimento ${dataBR(a.vencimento)}</div></div>
+            <div class="valor-lado"><b>${moeda(a.falta)}</b>${statusBadge(a)}</div>
+            <button class="btn-sec" data-baixa="${a.id}" style="margin-left:12px">${icone('dinheiro')} Dar baixa</button></div>`).join('')}</div></div>`;
+    }).join('');
+    $$('[data-at]', el).forEach(i => i.onclick = e => { if (!e.target.closest('[data-baixa]')) abrirAtendimento(i.dataset.at); });
+    $$('[data-baixa]', el).forEach(b => b.onclick = () => abrirAtendimento(b.dataset.baixa, true));
   }
   await carregar();
 }

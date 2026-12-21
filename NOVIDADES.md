@@ -1,1 +1,6 @@
-- Canal de versões de teste para o desenvolvedor (não afeta o uso normal)
+- Atendimentos "a receber" agora têm data de vencimento (com atalhos de 7, 15 e 30 dias)
+- Nota fiscal: emitir agora, emitir no recebimento ou não emitir — o ISS é calculado na data da emissão
+- Nova tela de contas a receber: vencidos, que vencem hoje, nos próximos 7 dias e mais adiante
+- Botão "Dar baixa" com forma de pagamento, recebimento parcial e novo vencimento para o restante
+- Aviso de recebimentos vencidos no Início
+- Aviso bem visível quando o sistema está em modo desenvolvedor

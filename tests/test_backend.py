@@ -131,17 +131,22 @@ def test_atendimentos():
     a = ok(api.atendimento_obter(aid))
     assert a["status"] == "pago" and a["liquido"] == 46180 and a["formas"] == ["Crédito 2x"]
     # a receber, pagamento depois, dividido
+    assert "vencimento" in api.atendimento_salvar({"paciente_id": pid, "data": hoje_, "valor": 30000})["erro"]
+    em30 = (date.today() + timedelta(days=30)).isoformat()
     aid2 = ok(api.atendimento_salvar({"paciente_id": pid, "data": hoje_, "modalidade": "Online",
-                                      "convenio": "PAX", "valor": 30000, "nf": False, "pagamentos": []}))
+                                      "convenio": "PAX", "valor": 30000, "nf": False, "pagamentos": [],
+                                      "vencimento": em30}))
     assert ok(api.atendimento_obter(aid2))["status"] == "a_receber"
-    assert ok(api.inicio())["a_receber"] == {"qtd": 1, "valor": 30000}
+    ar = ok(api.inicio())["a_receber"]
+    assert ar["qtd"] == 1 and ar["valor"] == 30000 and ar["vencidos_qtd"] == 0
     assert not api.pagamento_registrar(aid2, {"forma": "PIX", "valor": 40000})["ok"]
     ok(api.pagamento_registrar(aid2, {"forma": "PIX", "valor": 10000}))
     assert ok(api.atendimento_obter(aid2))["status"] == "parcial"
     pg = ok(api.pagamento_registrar(aid2, {"forma": "Débito", "valor": 20000}))
     a2 = ok(api.atendimento_obter(aid2))
     assert a2["status"] == "pago" and a2["taxas"] == 300 and a2["liquido"] == 30000 - 300
-    assert not api.atendimento_salvar({"paciente_id": pid, "data": hoje_, "valor": 10000}, aid2)["ok"]
+    assert not api.atendimento_salvar({"paciente_id": pid, "data": hoje_, "valor": 10000,
+                                       "vencimento": em30}, aid2)["ok"]
     ok(api.pagamento_excluir(pg))
     assert ok(api.atendimento_obter(aid2))["falta"] == 20000
     # sem cobrança, excesso, validações
@@ -180,6 +185,69 @@ def test_atendimentos():
     assert os.listdir(os.path.join(nuvem, "Backups Dra Ana")) and st["subpasta"] == "Backups Dra Ana"
     assert not api.backup_pasta(nuvem, "a/b")["ok"]
     api.ao_fechar()
+
+
+def test_contas_a_receber():
+    paths.garantir_pastas()
+    api = nova_api()
+    configurar(api, tempfile.mkdtemp())   # ISS 2,01%
+    pid = ok(api.paciente_salvar({"nome": "Paciente R"}))
+    d = date.today()
+    ontem, hoje_ = (d - timedelta(days=10)).isoformat(), d.isoformat()
+    # atendimento de 10 dias atrás, vencido ontem, NF só no recebimento
+    aid = ok(api.atendimento_salvar({"paciente_id": pid, "data": ontem, "valor": 50000,
+                                     "nf_no_recebimento": True,
+                                     "vencimento": (d - timedelta(days=1)).isoformat()}))
+    a = ok(api.atendimento_obter(aid))
+    assert a["vencido"] and a["dias_vencimento"] == -1 and a["nf_pendente"] and a["valor_iss"] == 0
+    tot = ok(api.contas_a_receber())["total"]
+    assert tot["vencidos_qtd"] == 1 and tot["vencidos_valor"] == 50000
+    # vencimento antes do atendimento: recusado
+    assert not api.atendimento_salvar({"paciente_id": pid, "data": hoje_, "valor": 100,
+                                       "vencimento": ontem})["ok"]
+    # baixa parcial com novo vencimento
+    em15 = (d + timedelta(days=15)).isoformat()
+    ok(api.pagamento_registrar(aid, {"forma": "PIX", "valor": 20000, "data": hoje_, "novo_vencimento": em15}))
+    a = ok(api.atendimento_obter(aid))
+    assert a["status"] == "parcial" and a["falta"] == 30000 and a["vencimento"] == em15 and not a["vencido"]
+    # baixa final emitindo a NF agora: ISS sobre o valor total, pela alíquota da data do recebimento
+    ok(api.iss_adicionar(5, (d - timedelta(days=2)).isoformat()))
+    ok(api.pagamento_registrar(aid, {"forma": "Dinheiro", "valor": 30000, "data": hoje_, "emitir_nf": True}))
+    a = ok(api.atendimento_obter(aid))
+    assert a["status"] == "pago" and a["nf"] == 1 and a["nf_data"] == hoje_
+    assert a["aliq_iss"] == 0.05 and a["valor_iss"] == 2500 and not a["nf_pendente"]
+    assert a["liquido"] == 50000 - 2500 and not a["vencido"]
+    assert ok(api.contas_a_receber())["total"]["qtd"] == 0
+    # NF emitida no atendimento usa a data do atendimento
+    aid2 = ok(api.atendimento_salvar({"paciente_id": pid, "data": ontem, "valor": 10000, "nf": True,
+                                      "vencimento": em15}))
+    assert abs(ok(api.atendimento_obter(aid2))["aliq_iss"] - 0.0201) < 1e-9
+    ok(api.vencimento_alterar(aid2, (d + timedelta(days=3)).isoformat()))
+    assert ok(api.contas_a_receber())["total"]["semana_qtd"] == 1
+    api.ao_fechar()
+
+
+def test_migracao_v2_para_v3():
+    """Banco da versão 0.2.x (schema 2) ganha as colunas novas sem perder dados."""
+    import sqlite3
+    caminho = os.path.join(tempfile.mkdtemp(), "v2.db")
+    b = Banco(caminho)
+    pid = b.salvar_paciente({"nome": "Antigo"})
+    b.con.execute("INSERT INTO atendimentos(paciente_id,data,valor,nf,aliq_iss,valor_iss,criado_em)"
+                  " VALUES(?,?,?,?,?,?,?)", (pid, "2026-12-01", 30000, 1, 0.0201, 603, "x"))
+    b.con.commit()
+    b.fechar()
+    con = sqlite3.connect(caminho)   # simula o banco antigo: remove as colunas novas
+    con.executescript("""
+        CREATE TABLE at_old AS SELECT id,paciente_id,data,modalidade,convenio,valor,nf,aliq_iss,valor_iss,
+            obs,criado_em,atualizado_em,excluido_em FROM atendimentos;
+        DROP TABLE atendimentos; ALTER TABLE at_old RENAME TO atendimentos; PRAGMA user_version=2;""")
+    con.close()
+    b = Banco(caminho)
+    a = b.atendimentos()[0]
+    assert a["nf_data"] == "2026-12-01" and a["vencimento"] == "2026-12-01" and a["vencido"]
+    assert b.con.execute("PRAGMA user_version").fetchone()[0] == 3
+    b.fechar()
 
 
 def test_nuvem_regras():

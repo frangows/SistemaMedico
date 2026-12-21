@@ -13,7 +13,7 @@ import re
 import sqlite3
 from datetime import date, datetime, timedelta
 
-SCHEMA_VERSAO = 2
+SCHEMA_VERSAO = 3
 
 FORMAS_PAGAMENTO = ["Dinheiro", "PIX", "Débito", "Crédito 1x", "Crédito 2x",
                     "Link Débito", "Link Crédito 1x", "Link Crédito 2x"]
@@ -93,7 +93,9 @@ class Banco:
             self._criar_v1()
         if v < 2:
             self._migrar_v2()
-        # if v < 3: self._migrar_v3()   ← próximas etapas
+        if v < 3:
+            self._migrar_v3()
+        # if v < 4: self._migrar_v4()   ← próximas etapas
         self.con.execute(f"PRAGMA user_version = {SCHEMA_VERSAO}")
         self.con.commit()
 
@@ -155,6 +157,21 @@ class Banco:
             self.con.execute("INSERT OR IGNORE INTO listas(tipo,nome,ordem) VALUES('modalidade',?,?)", (n, i))
         for i, n in enumerate(["Particular", "PAX"]):
             self.con.execute("INSERT OR IGNORE INTO listas(tipo,nome,ordem) VALUES('convenio',?,?)", (n, i))
+
+    def _migrar_v3(self) -> None:
+        """Vencimento dos valores a receber e NF emitida só no recebimento."""
+        cols = {r[1] for r in self.con.execute("PRAGMA table_info(atendimentos)")}
+        if "vencimento" not in cols:
+            self.con.execute("ALTER TABLE atendimentos ADD COLUMN vencimento TEXT")
+        if "nf_no_recebimento" not in cols:
+            self.con.execute("ALTER TABLE atendimentos ADD COLUMN nf_no_recebimento INTEGER NOT NULL DEFAULT 0")
+        if "nf_data" not in cols:
+            self.con.execute("ALTER TABLE atendimentos ADD COLUMN nf_data TEXT")
+        # atendimentos antigos: NF considerada emitida na data do atendimento;
+        # o que estava em aberto ganha vencimento = data do atendimento
+        self.con.execute("UPDATE atendimentos SET nf_data=data WHERE nf=1 AND nf_data IS NULL")
+        self.con.execute("UPDATE atendimentos SET vencimento=data WHERE vencimento IS NULL")
+        self.con.execute("CREATE INDEX IF NOT EXISTS ix_at_venc ON atendimentos(vencimento)")
 
     # --------------------------------------------------------------- config
     def get(self, chave: str, padrao: str = "") -> str:
@@ -471,6 +488,9 @@ class Banco:
                 "valor_taxa": int(round(valor * pct_))}
 
     def salvar_atendimento(self, d: dict, aid: int | None = None) -> int:
+        """nf: NF já emitida (ISS pela alíquota da data da emissão).
+        nf_no_recebimento: a NF será emitida quando o valor for recebido.
+        vencimento: obrigatório quando sobra valor a receber."""
         pid = int(d.get("paciente_id") or 0)
         if not pid or not self.paciente(pid):
             raise ValueError("Escolha o paciente.")
@@ -479,26 +499,46 @@ class Banco:
         if valor < 0:
             raise ValueError("Valor inválido.")
         nf = bool(d.get("nf"))
-        aliq = self.iss_vigente(data) if nf else 0.0
+        nf_receb = bool(d.get("nf_no_recebimento")) and not nf
+        antigo = self.atendimento(aid) if aid else None
+        if aid and not antigo:
+            raise ValueError("Atendimento não encontrado.")
+        if nf:
+            nf_data = antigo["nf_data"] if antigo and antigo["nf"] and antigo["nf_data"] else data
+        else:
+            nf_data = None
+        aliq = self.iss_vigente(nf_data) if nf else 0.0
         iss = int(round(valor * aliq)) if nf else 0
-        campos = (pid, data, d.get("modalidade") or None, d.get("convenio") or None, valor,
-                  int(nf), aliq, iss, (d.get("obs") or "").strip())
         if aid:
-            pago = self.con.execute("SELECT COALESCE(SUM(valor),0) FROM pagamentos WHERE atendimento_id=?",
-                                    (aid,)).fetchone()[0]
+            pago = antigo["pago"]
             if pago > valor:
                 raise ValueError("O valor não pode ser menor do que o que já foi pago. "
                                  "Exclua um pagamento antes.")
-            self.con.execute(
-                "UPDATE atendimentos SET paciente_id=?, data=?, modalidade=?, convenio=?, valor=?, nf=?,"
-                " aliq_iss=?, valor_iss=?, obs=?, atualizado_em=? WHERE id=?", campos + (agora(), aid))
+            pags = []
         else:
             pags = [self._validar_pagamento(p, data) for p in d.get("pagamentos") or []]
-            if sum(p["valor"] for p in pags) > valor:
+            pago = sum(p["valor"] for p in pags)
+            if pago > valor:
                 raise ValueError("Os pagamentos somam mais do que o valor do atendimento.")
+        vencimento = None
+        if valor > pago:
+            if not d.get("vencimento"):
+                raise ValueError("Informe a data de vencimento do valor a receber.")
+            vencimento = self._validar_data(d["vencimento"], "Data de vencimento")
+            if vencimento < data:
+                raise ValueError("O vencimento não pode ser antes da data do atendimento.")
+        campos = (pid, data, d.get("modalidade") or None, d.get("convenio") or None, valor,
+                  int(nf), aliq, iss, (d.get("obs") or "").strip(), vencimento, int(nf_receb), nf_data)
+        if aid:
+            self.con.execute(
+                "UPDATE atendimentos SET paciente_id=?, data=?, modalidade=?, convenio=?, valor=?, nf=?,"
+                " aliq_iss=?, valor_iss=?, obs=?, vencimento=?, nf_no_recebimento=?, nf_data=?,"
+                " atualizado_em=? WHERE id=?", campos + (agora(), aid))
+        else:
             aid = self.con.execute(
                 "INSERT INTO atendimentos(paciente_id,data,modalidade,convenio,valor,nf,aliq_iss,"
-                "valor_iss,obs,criado_em) VALUES(?,?,?,?,?,?,?,?,?,?)", campos + (agora(),)).lastrowid
+                "valor_iss,obs,vencimento,nf_no_recebimento,nf_data,criado_em)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", campos + (agora(),)).lastrowid
             for p in pags:
                 self._inserir_pagamento(aid, p)
         self.con.commit()
@@ -512,16 +552,40 @@ class Banco:
                                        p["valor_taxa"], agora())).lastrowid
 
     def registrar_pagamento(self, aid: int, p: dict) -> int:
+        """Baixa (total ou parcial) de um valor a receber.
+        p: forma, valor, data, emitir_nf (opcional), novo_vencimento (se sobrar saldo)."""
         a = self.atendimento(aid)
         if not a:
             raise ValueError("Atendimento não encontrado.")
         pg = self._validar_pagamento(p, hoje().isoformat())
         if pg["valor"] > a["falta"]:
             raise ValueError(f"Falta receber só {a['falta'] / 100:.2f}".replace(".", ",") + ".")
+        if pg["data"] < a["data"]:
+            raise ValueError("A data do recebimento não pode ser antes do atendimento.")
+        sobra = a["falta"] - pg["valor"]
+        novo_venc = None
+        if sobra > 0 and p.get("novo_vencimento"):
+            novo_venc = self._validar_data(p["novo_vencimento"], "Novo vencimento")
         pid = self._inserir_pagamento(aid, pg)
+        if p.get("emitir_nf") and not a["nf"]:  # NF emitida agora: ISS pela alíquota desta data
+            aliq = self.iss_vigente(pg["data"])
+            self.con.execute("UPDATE atendimentos SET nf=1, nf_data=?, aliq_iss=?, valor_iss=?,"
+                             " atualizado_em=? WHERE id=?",
+                             (pg["data"], aliq, int(round(a["valor"] * aliq)), agora(), aid))
+        if novo_venc:
+            self.con.execute("UPDATE atendimentos SET vencimento=? WHERE id=?", (novo_venc, aid))
         self.con.commit()
         self.marcar_alteracao()
         return pid
+
+    def alterar_vencimento(self, aid: int, vencimento: str) -> None:
+        a = self.atendimento(aid)
+        if not a or not a["falta"]:
+            raise ValueError("Este atendimento não tem valor a receber.")
+        v = self._validar_data(vencimento, "Data de vencimento")
+        self.con.execute("UPDATE atendimentos SET vencimento=?, atualizado_em=? WHERE id=?", (v, agora(), aid))
+        self.con.commit()
+        self.marcar_alteracao()
 
     def excluir_pagamento(self, pag_id: int) -> None:
         self.con.execute("DELETE FROM pagamentos WHERE id=?", (pag_id,))
@@ -551,6 +615,13 @@ class Banco:
         else:
             a["status"] = "a_receber"
         a["formas"] = (a["formas"] or "").split(",") if a["formas"] else []
+        a["nf_pendente"] = bool(a.get("nf_no_recebimento")) and not a["nf"]
+        a["dias_vencimento"] = None
+        a["vencido"] = False
+        if a["falta"] > 0 and a.get("vencimento"):
+            dias = (date.fromisoformat(a["vencimento"]) - hoje()).days
+            a["dias_vencimento"] = dias        # negativo = vencido há N dias
+            a["vencido"] = dias < 0
         return a
 
     def atendimento(self, aid: int) -> dict | None:
@@ -592,7 +663,16 @@ class Banco:
 
     def total_a_receber(self) -> dict:
         lista = self.atendimentos(status="a_receber")
-        return {"qtd": len(lista), "valor": sum(a["falta"] for a in lista)}
+        venc = [a for a in lista if a["vencido"]]
+        semana = [a for a in lista if not a["vencido"] and a["dias_vencimento"] is not None
+                  and a["dias_vencimento"] <= 7]
+        return {"qtd": len(lista), "valor": sum(a["falta"] for a in lista),
+                "vencidos_qtd": len(venc), "vencidos_valor": sum(a["falta"] for a in venc),
+                "semana_qtd": len(semana), "semana_valor": sum(a["falta"] for a in semana)}
+
+    def contas_a_receber(self, busca: str = "") -> list[dict]:
+        lista = self.atendimentos(status="a_receber", busca=busca)
+        return sorted(lista, key=lambda a: (a.get("vencimento") or "9999", a["data"]))
 
     def excluir_atendimento(self, aid: int) -> None:
         self.con.execute("UPDATE atendimentos SET excluido_em=? WHERE id=?", (agora(), aid))
