@@ -44,10 +44,10 @@ jobs:
           } else {
             gh release view "v$v" --repo "${{ github.repository }}" *> $null
             if ($LASTEXITCODE -eq 0) {
-              Write-Host "A versão $v já foi publicada; nada a fazer."
+              Write-Host "A versão ${v} já foi publicada; nada a fazer."
               "publicar=false" >> $env:GITHUB_OUTPUT
             } else {
-              Write-Host "Versão nova $v: será publicada como pré-release."
+              Write-Host "Versão nova ${v}: será publicada como pré-release."
               "publicar=true" >> $env:GITHUB_OUTPUT
             }
             "teste=true" >> $env:GITHUB_OUTPUT
