@@ -119,6 +119,7 @@ with sync_playwright() as pw:
 
     # tratamento "nenhum" fica salvo
     pg.click("a[data-rota=config]")
+    pg.click("#c-abas [data-aba=consultorio]")
     pg.select_option("#c-trat", "")
     pg.click("#c-salvar-cons")
     pg.wait_for_selector("text=Dados do consultório salvos")
@@ -128,6 +129,7 @@ with sync_playwright() as pw:
 
     # configurações: modo dev com registros
     pg.click("a[data-rota=config]")
+    pg.click("#c-abas [data-aba=sistema]")
     pg.wait_for_selector("text=Modo desenvolvedor ativo")
     pg.click("[data-log=sistema]")
     pg.wait_for_selector("#log-txt")

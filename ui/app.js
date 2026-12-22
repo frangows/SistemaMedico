@@ -977,31 +977,45 @@ async function formPaciente(p = null, inicial = {}, aoSalvar = null) {
 /* =====================================================================
    Configurações
    ===================================================================== */
+const ABAS_CONFIG = [
+  ['consultorio', 'predio', 'Consultório'],
+  ['consultas', 'agenda', 'Consultas e convênios'],
+  ['maquininha', 'cartao', 'Taxas da maquininha'],
+  ['nf', 'recibo', 'Nota fiscal e ISS'],
+  ['seguranca', 'escudo', 'Segurança'],
+  ['backup', 'nuvem', 'Backup'],
+  ['sistema', 'estetoscopio', 'Sistema'],
+];
+let abaConfig = 'consultorio';
+
 async function paginaConfig(ancora) {
+  if (ancora && ABAS_CONFIG.some(a => a[0] === ancora)) abaConfig = ancora;
   const c = await chamar('config_obter');
   const t = c.taxas;
   const s = c.backup;
   $('#conteudo').innerHTML = `
     <div class="pagina">
       <div class="cabecalho"><div><h1>Configurações</h1></div></div>
-      <div class="card"><div class="card-corpo" style="padding:4px 28px">
+      <div class="config-layout">
+      <nav class="config-abas" id="c-abas">${ABAS_CONFIG.map(([id, ic, nome]) => `
+        <a href="#/config/${id}" data-aba="${id}" class="${abaConfig === id ? 'ativo' : ''}">${icone(ic)}<span>${nome}</span>
+          ${id === 'backup' && s.nivel !== 'ok' && s.nivel !== 'enviando' ? '<i class="ponto-alerta"></i>' : ''}</a>`).join('')}</nav>
+      <div class="card config-painel"><div class="card-corpo">
 
-      <div class="secao">
+      <div class="secao" data-aba="consultorio">
         <div class="secao-info"><h2>${icone('predio')} Consultório</h2><p>Como você aparece no sistema.</p></div>
         <div class="secao-corpo">
           <div class="form">
             <div class="campo"><label>Tratamento</label><select id="c-trat">${['Dra.', 'Dr.', ''].map(x => `<option value="${x}" ${c.tratamento === x ? 'selected' : ''}>${x || '(nenhum)'}</option>`).join('')}</select></div>
             <div class="campo"><label>Seu nome</label><input id="c-medica" value="${esc(c.medica)}"></div>
             <div class="campo"><label>Nome do consultório</label><input id="c-cons" value="${esc(c.consultorio)}"></div>
-            <div class="campo"><label>Bloquear após ficar sem uso</label><select id="c-bloq">
-              ${[[5, '5 minutos'], [10, '10 minutos'], [15, '15 minutos'], [30, '30 minutos'], [60, '1 hora'], [0, 'Nunca']].map(([n, txt]) => `<option value="${n}" ${c.bloqueio_minutos === n ? 'selected' : ''}>${txt}</option>`).join('')}</select></div>
           </div>
           <div class="linha-acoes"><button class="btn" id="c-salvar-cons">Salvar</button></div>
         </div>
       </div>
 
-      <div class="secao">
-        <div class="secao-info"><h2>${icone('agenda')} Consultas</h2><p>Tipos de consulta (com valor sugerido) e convênios que aparecem ao registrar um atendimento.</p></div>
+      <div class="secao" data-aba="consultas">
+        <div class="secao-info"><h2>${icone('agenda')} Consultas e convênios</h2><p>Tipos de consulta (com valor sugerido) e convênios que aparecem ao registrar um atendimento.</p></div>
         <div class="secao-corpo">
           <div class="grade-2" style="gap:28px">
             <div><div class="rotulo-secao">Tipos de consulta</div><table class="tabela-lista" id="c-lista-modalidade"></table>
@@ -1012,9 +1026,17 @@ async function paginaConfig(ancora) {
         </div>
       </div>
 
-      <div class="secao">
-        <div class="secao-info"><h2>${icone('escudo')} Segurança</h2><p>PIN de acesso e chave de recuperação.</p></div>
+      <div class="secao" data-aba="seguranca">
+        <div class="secao-info"><h2>${icone('escudo')} Segurança</h2><p>Bloqueio automático, PIN de acesso e chave de recuperação.</p></div>
         <div class="secao-corpo">
+          <div class="rotulo-secao">Bloqueio automático</div>
+          <div class="form" style="max-width:340px">
+            <div class="campo inteiro"><label>Bloquear após ficar sem uso</label><select id="c-bloq">
+              ${[[5, '5 minutos'], [10, '10 minutos'], [15, '15 minutos'], [30, '30 minutos'], [60, '1 hora'], [0, 'Nunca']].map(([n, txt]) => `<option value="${n}" ${c.bloqueio_minutos === n ? 'selected' : ''}>${txt}</option>`).join('')}</select></div>
+          </div>
+          <div class="linha-acoes"><button class="btn" id="c-salvar-bloq">Salvar</button></div>
+          <div class="rotulo-secao" style="margin-top:26px">PIN e chave de recuperação</div>
+          <p class="mudo pequeno" style="margin-bottom:12px">A chave de recuperação é necessária para restaurar os dados em outro computador ou criar um PIN novo se esquecer o atual.</p>
           <div class="linha-acoes" style="margin-top:0">
             <button class="btn-sec" id="c-pin">${icone('cadeado')} Alterar PIN</button>
             <button class="btn-sec" id="c-chave">${icone('chave')} Ver chave de recuperação</button>
@@ -1022,7 +1044,7 @@ async function paginaConfig(ancora) {
         </div>
       </div>
 
-      <div class="secao" id="sec-backup">
+      <div class="secao" id="sec-backup" data-aba="backup">
         <div class="secao-info"><h2>${icone('nuvem')} Backup</h2><p>Feito automaticamente cerca de 1 minuto e meio depois de cada alteração, ao fechar o sistema e pelo menos uma vez por dia. Guardamos tudo das últimas 24 horas e um backup por dia (7 dias), por semana (4 semanas) e por mês (12 meses).</p></div>
         <div class="secao-corpo">
           <div class="faixa ${s.nivel === 'enviando' ? 'info' : s.nivel}" id="c-bk-status">${icone(s.nivel === 'ok' ? 'ok' : s.nivel === 'enviando' ? 'relogio' : 'alerta')}<span>${esc(s.mensagem)}</span>
@@ -1042,8 +1064,8 @@ async function paginaConfig(ancora) {
         </div>
       </div>
 
-      <div class="secao">
-        <div class="secao-info"><h2>${icone('cartao')} Maquininha</h2><p>Taxas cobradas em cada forma de pagamento${t.vigencia && t.vigencia > '2000-01-01' ? `, válidas desde ${dataBR(t.vigencia)}` : ''}.</p></div>
+      <div class="secao" data-aba="maquininha">
+        <div class="secao-info"><h2>${icone('cartao')} Taxas da maquininha</h2><p>Taxas cobradas em cada forma de pagamento${t.vigencia && t.vigencia > '2000-01-01' ? `, válidas desde ${dataBR(t.vigencia)}` : ''}.</p></div>
         <div class="secao-corpo">
           <table class="simples"><thead><tr><th>Forma de pagamento</th><th class="num">Taxa</th></tr></thead>
             <tbody>${t.taxas.map(x => `<tr><td>${esc(x.forma)}</td><td class="num">${pct(x.percentual)}%</td></tr>`).join('')}</tbody></table>
@@ -1054,8 +1076,8 @@ async function paginaConfig(ancora) {
         </div>
       </div>
 
-      <div class="secao">
-        <div class="secao-info"><h2>${icone('recibo')} Nota fiscal</h2><p>O ISS é descontado dos atendimentos marcados com nota fiscal, usando a alíquota válida na data do atendimento.</p></div>
+      <div class="secao" data-aba="nf">
+        <div class="secao-info"><h2>${icone('recibo')} Nota fiscal e ISS</h2><p>O ISS é descontado dos atendimentos marcados com nota fiscal, usando a alíquota válida na data do atendimento.</p></div>
         <div class="secao-corpo">
           <label class="interruptor"><input type="checkbox" id="c-nf" ${c.emite_nf ? 'checked' : ''}><span class="trilho"></span>
             <span><b>Emito nota fiscal de serviço</b><br><span class="mudo pequeno">Deixa “Emiti nota fiscal” já marcado nos novos atendimentos.</span></span></label>
@@ -1068,8 +1090,8 @@ async function paginaConfig(ancora) {
         </div>
       </div>
 
-      <div class="secao">
-        <div class="secao-info"><h2>${icone('estetoscopio')} Sobre</h2></div>
+      <div class="secao" data-aba="sistema">
+        <div class="secao-info"><h2>${icone('estetoscopio')} Sistema</h2><p>Versão instalada, atualizações automáticas e informações técnicas.</p></div>
         <div class="secao-corpo">
           <p>Versão <b>${esc(c.versao)}</b></p>
           <p class="mudo pequeno" style="word-break:break-all;margin-top:4px">Pasta do programa: ${esc(c.pasta_programa)}</p>
@@ -1082,18 +1104,33 @@ async function paginaConfig(ancora) {
           </div>` : ''}
         </div>
       </div>
-      </div></div>
+      </div></div></div>
     </div>`;
+  const mostrarAba = id => {
+    abaConfig = id;
+    $$('#conteudo .secao').forEach(x => { x.hidden = x.dataset.aba !== id; });
+    $$('#c-abas a').forEach(x => x.classList.toggle('ativo', x.dataset.aba === id));
+  };
+  mostrarAba(abaConfig);
+  // troca de aba sem recarregar a página (não perde o que foi digitado)
+  $$('#c-abas a').forEach(x => x.onclick = e => {
+    e.preventDefault();
+    mostrarAba(x.dataset.aba);
+    history.replaceState(null, '', '#/config/' + x.dataset.aba);
+    $('#conteudo').scrollTop = 0;
+  });
 
-  $('#c-salvar-cons').onclick = async () => {
+  const salvarConsultorio = async (msg) => {
     try {
       await chamar('config_consultorio', { tratamento: $('#c-trat').value, medica: $('#c-medica').value, consultorio: $('#c-cons').value, bloqueio_minutos: Number($('#c-bloq').value) });
       estado = await chamar('estado');
       $('#marca-nome').textContent = estado.consultorio || 'Consultório';
       $('#marca-sub').textContent = [estado.tratamento, (estado.medica || '').split(' ')[0]].filter(Boolean).join(' ');
-      aviso('Dados do consultório salvos');
+      aviso(msg);
     } catch (e) { erroAviso(e); }
   };
+  $('#c-salvar-cons').onclick = () => salvarConsultorio('Dados do consultório salvos');
+  $('#c-salvar-bloq').onclick = () => salvarConsultorio('Bloqueio automático salvo');
   $('#c-pin').onclick = modalAlterarPin;
   $$('[data-log]').forEach(b => b.onclick = async () => {
     try {
@@ -1143,7 +1180,6 @@ async function paginaConfig(ancora) {
   });
   desenharListas(c.listas);
   atualizarStatusBackup(s);
-  if (ancora === 'backup') $('#sec-backup').scrollIntoView({ block: 'start' });
 }
 
 function modalAlterarPin() {

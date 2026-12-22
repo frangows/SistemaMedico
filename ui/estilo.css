@@ -441,3 +441,23 @@ table.tabela-receber .acoes { text-align: right; width: 1%; white-space: nowrap;
 .form .titulo-grupo { grid-column: 1 / -1; font-size: 12px; font-weight: 600; text-transform: uppercase;
   letter-spacing: .04em; color: var(--texto-2); margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--borda); }
 .form .t3 { display: grid; grid-template-columns: 1fr 2fr; gap: 16px 18px; }
+
+/* ============================================= v0.2.10: configurações em abas */
+.config-layout { display: grid; grid-template-columns: 240px 1fr; gap: 24px; align-items: start; }
+.config-abas { display: flex; flex-direction: column; gap: 2px; position: sticky; top: 0; }
+.config-abas a { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px;
+  color: var(--texto-2); text-decoration: none; font-weight: 500; font-size: 14.5px; position: relative; }
+.config-abas a svg { width: 18px; height: 18px; flex-shrink: 0; }
+.config-abas a:hover { background: var(--superficie); color: var(--texto); }
+.config-abas a.ativo { background: var(--superficie); color: var(--primaria); box-shadow: 0 1px 2px rgba(15,23,42,.06), 0 0 0 1px var(--borda); }
+.config-abas .ponto-alerta { width: 8px; height: 8px; border-radius: 50%; background: var(--atencao); margin-left: auto; }
+.config-painel .card-corpo { padding: 26px 30px 30px; }
+.config-painel .secao { flex-direction: column; gap: 20px; padding: 0; border: none; }
+.config-painel .secao[hidden] { display: none; }
+.config-painel .secao-info { width: auto; padding-bottom: 18px; border-bottom: 1px solid var(--borda); }
+.config-painel .secao-info h2 { font-size: 19px; }
+.config-painel .secao-info h2 svg { width: 22px; height: 22px; color: var(--primaria); }
+@media (max-width: 1000px) {
+  .config-layout { grid-template-columns: 1fr; }
+  .config-abas { flex-direction: row; flex-wrap: wrap; position: static; }
+}

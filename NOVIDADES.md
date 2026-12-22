@@ -1,3 +1,11 @@
+## Versão 0.2.10
+
+- **Configurações organizadas em abas**: Consultório, Consultas e convênios,
+  Taxas da maquininha, Nota fiscal e ISS, Segurança, Backup e Sistema.
+  Trocar de aba não perde o que já foi digitado.
+- O bloqueio automático por falta de uso passou para a aba Segurança.
+- A aba Backup mostra um ponto amarelo quando o backup precisa de atenção.
+
 ## Versão 0.2.9
 
 - **Contas a receber** ganhou lugar próprio no menu, com contador de vencidos.
