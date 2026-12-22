@@ -1,3 +1,16 @@
+## Versão 0.2.11
+
+- **Convênios e valores**: em Configurações > Consultas e convênios, cada convênio
+  tem o valor de cada tipo de consulta. "Particular" é o padrão do sistema: fica
+  sempre no topo e não pode ser excluído, ocultado nem renomeado.
+- Ao registrar um atendimento, o convênio do paciente vem selecionado e o valor já
+  vem preenchido conforme convênio × tipo de consulta. Trocar o convênio ou o tipo
+  atualiza o valor.
+- Convênios podem ser excluídos (os pacientes com ele passam para Particular;
+  atendimentos antigos mantêm o nome).
+- O valor sugerido que existia por tipo de consulta virou o valor do Particular.
+- Cadastro do paciente: convênio padrão é Particular.
+
 ## Versão 0.2.10
 
 - **Configurações organizadas em abas**: Consultório, Consultas e convênios,

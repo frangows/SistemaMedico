@@ -371,6 +371,19 @@ class Api:
                                           int(item_id) if item_id else None)
 
     @endpoint()
+    def convenio_salvar(self, nome, precos, item_id=None):
+        return self._db.salvar_convenio(nome, precos or {}, int(item_id) if item_id else None)
+
+    @endpoint()
+    def convenio_excluir(self, item_id):
+        self._db.excluir_convenio(int(item_id))
+        return True
+
+    @endpoint()
+    def convenio_pacientes(self, nome):
+        return self._db.pacientes_com_convenio(nome)
+
+    @endpoint()
     def lista_alternar(self, item_id):
         self._db.alternar_item_lista(int(item_id))
         return True

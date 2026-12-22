@@ -30,6 +30,13 @@ r = api.atendimento_salvar({"paciente_id": p1, "data": (hoje - timedelta(days=20
                             "convenio": "PAX", "vencimento": (hoje - timedelta(days=5)).isoformat(),
                             "nf_no_recebimento": True})
 assert r["ok"], r
+# valores: PAX Presencial R$ 150, Particular Presencial R$ 300
+_l = api.config_obter()["dados"]["listas"]
+_pres = next(m["id"] for m in _l["modalidade"] if m["nome"] == "Presencial")
+_pax = next(c["id"] for c in _l["convenio"] if c["nome"] == "PAX")
+_part = next(c["id"] for c in _l["convenio"] if c["nome"] == "Particular")
+assert api.convenio_salvar("PAX", {_pres: 15000}, _pax)["ok"]
+assert api.convenio_salvar("Particular", {_pres: 30000}, _part)["ok"]
 erros = []
 
 with sync_playwright() as pw:
@@ -115,6 +122,10 @@ with sync_playwright() as pw:
     pg.click("#f-atend")
     pg.wait_for_selector("#at-conv .chip.ativo")
     assert pg.inner_text("#at-conv .chip.ativo") == "PAX"
+    assert pg.input_value("#at-valor") == "R$ 150,00", pg.input_value("#at-valor")
+    pg.click("#at-conv .chip[data-conv=Particular]")
+    assert pg.input_value("#at-valor") == "R$ 300,00", pg.input_value("#at-valor")
+    pg.screenshot(path=os.path.join(SAIDA, "07_atendimento_valor_convenio.png"))
     pg.keyboard.press("Escape")
 
     # tratamento "nenhum" fica salvo

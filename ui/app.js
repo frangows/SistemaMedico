@@ -880,6 +880,7 @@ async function formPaciente(p = null, inicial = {}, aoSalvar = null) {
   let convenios = [];
   try { convenios = await chamar('convenios_lista'); } catch { }
   if (v.convenio && !convenios.includes(v.convenio)) convenios.push(v.convenio);
+  const convAtual = v.convenio || 'Particular';
   const m = abrirModal({
     titulo: editando ? 'Editar paciente' : 'Novo paciente', largo: true,
     corpo: `
@@ -890,8 +891,8 @@ async function formPaciente(p = null, inicial = {}, aoSalvar = null) {
         <div class="campo"><label>CPF</label><input id="fp-cpf" value="${esc(fmtCPF(v.cpf))}" placeholder="000.000.000-00"><span class="ajuda">Usado na nota fiscal.</span></div>
         <div class="campo"><label>E-mail</label><input id="fp-email" type="email" value="${esc(v.email || '')}"></div>
         <div class="titulo-grupo">Convênio</div>
-        <div class="campo"><label>Convênio</label><select id="fp-conv"><option value="">Nenhum (particular)</option>
-          ${convenios.map(c => `<option ${v.convenio === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
+        <div class="campo"><label>Convênio</label><select id="fp-conv">
+          ${convenios.map(c => `<option ${convAtual === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
           <span class="ajuda">Vem selecionado ao registrar atendimentos.</span></div>
         <div class="campo"><label>Número da carteirinha</label><input id="fp-cart" value="${esc(v.carteirinha || '')}" autocomplete="off"></div>
         <div class="titulo-grupo">Endereço</div>
@@ -1015,14 +1016,14 @@ async function paginaConfig(ancora) {
       </div>
 
       <div class="secao" data-aba="consultas">
-        <div class="secao-info"><h2>${icone('agenda')} Consultas e convênios</h2><p>Tipos de consulta (com valor sugerido) e convênios que aparecem ao registrar um atendimento.</p></div>
+        <div class="secao-info"><h2>${icone('agenda')} Consultas e convênios</h2><p>Valor de cada tipo de consulta no Particular e em cada convênio. Ao registrar um atendimento, o valor já vem preenchido conforme o convênio do paciente e o tipo de consulta.</p></div>
         <div class="secao-corpo">
-          <div class="grade-2" style="gap:28px">
-            <div><div class="rotulo-secao">Tipos de consulta</div><table class="tabela-lista" id="c-lista-modalidade"></table>
-              <button class="link" style="margin-top:10px" data-add="modalidade">${icone('mais')} Adicionar tipo</button></div>
-            <div><div class="rotulo-secao">Convênios</div><table class="tabela-lista" id="c-lista-convenio"></table>
-              <button class="link" style="margin-top:10px" data-add="convenio">${icone('mais')} Adicionar convênio</button></div>
-          </div>
+          <div class="rotulo-linha"><div class="rotulo-secao">Convênios e valores</div>
+            <button class="btn-sec" data-add-conv>${icone('mais')} Adicionar convênio</button></div>
+          <div id="c-convenios"></div>
+          <div class="rotulo-linha" style="margin-top:30px"><div class="rotulo-secao">Tipos de consulta</div>
+            <button class="btn-sec" data-add="modalidade">${icone('mais')} Adicionar tipo</button></div>
+          <table class="tabela-lista" id="c-lista-modalidade"></table>
         </div>
       </div>
 
@@ -1358,41 +1359,95 @@ function modalNovaAliquota() {
 }
 
 function desenharListas(listas) {
-  for (const tipo of ['modalidade', 'convenio']) {
-    const itens = listas[tipo];
-    const tab = $('#c-lista-' + tipo);
-    tab.innerHTML = itens.length ? itens.map((x, i) => `<tr class="${x.ativo ? '' : 'inativo'}">
-        <td><b style="font-weight:500">${esc(x.nome)}</b>${x.ativo ? '' : ' <span class="etiqueta cinza">oculto</span>'}
-          ${tipo === 'modalidade' ? `<div class="mudo pequeno">${x.valor_padrao != null ? 'Valor sugerido ' + moeda(x.valor_padrao) : 'Sem valor sugerido'}</div>` : ''}</td>
-        <td class="acoes">
-          <button class="btn-fantasma" data-mover="${x.id}" data-d="-1" title="Subir" ${i ? '' : 'disabled'}>${icone('subir')}</button>
-          <button class="btn-fantasma" data-mover="${x.id}" data-d="1" title="Descer" ${i < itens.length - 1 ? '' : 'disabled'}>${icone('descer')}</button>
-          <button class="btn-fantasma" data-editar="${x.id}" title="Editar">${icone('lapis')}</button>
-          <button class="btn-fantasma" data-alternar="${x.id}" title="${x.ativo ? 'Ocultar das opções' : 'Mostrar nas opções'}">${icone(x.ativo ? 'olhoFechado' : 'olho')}</button>
-        </td></tr>`).join('') : `<tr><td class="mudo">Nenhum item.</td></tr>`;
-    $$('[data-mover]', tab).forEach(b => b.onclick = async () => { await chamar('lista_mover', b.dataset.mover, Number(b.dataset.d)); recarregar(); });
-    $$('[data-alternar]', tab).forEach(b => b.onclick = async () => { await chamar('lista_alternar', b.dataset.alternar); recarregar(); });
-    $$('[data-editar]', tab).forEach(b => b.onclick = () => modalItemLista(tipo, itens.find(x => x.id == b.dataset.editar)));
-  }
-  $$('[data-add]').forEach(b => b.onclick = () => modalItemLista(b.dataset.add));
-  async function recarregar() { desenharListas((await chamar('config_obter')).listas); }
+  const mods = listas.modalidade;
+  const ativos = mods.filter(m => m.ativo);
+  // tipos de consulta
+  const tab = $('#c-lista-modalidade');
+  tab.innerHTML = mods.length ? mods.map((x, i) => `<tr class="${x.ativo ? '' : 'inativo'}">
+      <td><b style="font-weight:500">${esc(x.nome)}</b>${x.ativo ? '' : ' <span class="etiqueta cinza">oculto</span>'}</td>
+      <td class="acoes">
+        <button class="btn-fantasma" data-mover="${x.id}" data-d="-1" title="Subir" ${i ? '' : 'disabled'}>${icone('subir')}</button>
+        <button class="btn-fantasma" data-mover="${x.id}" data-d="1" title="Descer" ${i < mods.length - 1 ? '' : 'disabled'}>${icone('descer')}</button>
+        <button class="btn-fantasma" data-editar="${x.id}" title="Renomear">${icone('lapis')}</button>
+        <button class="btn-fantasma" data-alternar="${x.id}" title="${x.ativo ? 'Ocultar das opções' : 'Mostrar nas opções'}">${icone(x.ativo ? 'olhoFechado' : 'olho')}</button>
+      </td></tr>`).join('') : `<tr><td class="mudo">Nenhum tipo de consulta.</td></tr>`;
+  $$('[data-editar]', tab).forEach(b => b.onclick = () => modalItemLista('modalidade', mods.find(x => x.id == b.dataset.editar)));
+
+  // convênios × valores
+  const convs = listas.convenio;
+  const box = $('#c-convenios');
+  box.innerHTML = `<div class="tabela-rolagem"><table class="tabela-precos">
+    <thead><tr><th>Convênio</th>${ativos.map(m => `<th class="num">${esc(m.nome)}</th>`).join('')}<th></th></tr></thead>
+    <tbody>${convs.map((cv, i) => `<tr class="${cv.ativo ? '' : 'inativo'}" data-conv="${cv.id}">
+      <td><b style="font-weight:500">${esc(cv.nome)}</b>${cv.fixo ? ' <span class="etiqueta verde">padrão</span>' : ''}${cv.ativo ? '' : ' <span class="etiqueta cinza">oculto</span>'}</td>
+      ${ativos.map(m => `<td class="num">${cv.precos[m.nome] != null ? moeda(cv.precos[m.nome]) : '<span class="fraco">—</span>'}</td>`).join('')}
+      <td class="acoes">
+        ${cv.fixo ? '' : `
+        <button class="btn-fantasma" data-mover="${cv.id}" data-d="-1" title="Subir" ${i > 1 ? '' : 'disabled'}>${icone('subir')}</button>
+        <button class="btn-fantasma" data-mover="${cv.id}" data-d="1" title="Descer" ${i < convs.length - 1 ? '' : 'disabled'}>${icone('descer')}</button>`}
+        <button class="btn-fantasma" data-editar-conv="${cv.id}" title="Editar valores">${icone('lapis')}</button>
+        ${cv.fixo ? '' : `
+        <button class="btn-fantasma" data-alternar="${cv.id}" title="${cv.ativo ? 'Ocultar das opções' : 'Mostrar nas opções'}">${icone(cv.ativo ? 'olhoFechado' : 'olho')}</button>
+        <button class="btn-fantasma perigo" data-excluir-conv="${cv.id}" title="Excluir convênio">${icone('lixo')}</button>`}
+      </td></tr>`).join('')}</tbody></table></div>
+    <p class="mudo pequeno" style="margin-top:10px">“—” = sem valor configurado: o campo valor fica vazio para você digitar.</p>`;
+  $$('[data-editar-conv]', box).forEach(b => b.onclick = () => modalConvenio(convs.find(x => x.id == b.dataset.editarConv), ativos));
+  $$('[data-excluir-conv]', box).forEach(b => b.onclick = async () => {
+    const cv = convs.find(x => x.id == b.dataset.excluirConv);
+    const n = await chamar('convenio_pacientes', cv.nome);
+    if (!await confirmar(`Excluir ${cv.nome}?`, `O convênio e seus valores saem das opções.${n ? ` <b>${n} paciente(s)</b> cadastrado(s) com ele passam para <b>Particular</b>.` : ''} Atendimentos já registrados mantêm o nome do convênio.<br><br>Se for só deixar de usar por um tempo, prefira <b>ocultar</b>.`, { ok: 'Excluir', perigo: true })) return;
+    try { await chamar('convenio_excluir', cv.id); aviso('Convênio excluído'); recarregar(); } catch (e) { erroAviso(e); }
+  });
+
+  $$('#c-convenios [data-mover], #c-lista-modalidade [data-mover]').forEach(b => b.onclick = async () => { await chamar('lista_mover', b.dataset.mover, Number(b.dataset.d)); recarregar(); });
+  $$('#c-convenios [data-alternar], #c-lista-modalidade [data-alternar]').forEach(b => b.onclick = async () => {
+    try { await chamar('lista_alternar', b.dataset.alternar); recarregar(); } catch (e) { erroAviso(e); }
+  });
+  $$('[data-add=modalidade]').forEach(b => b.onclick = () => modalItemLista('modalidade'));
+  $$('[data-add-conv]').forEach(b => b.onclick = () => modalConvenio(null, ativos));
+}
+async function recarregarListas() { desenharListas((await chamar('config_obter')).listas); }
+const recarregar = recarregarListas;
+
+function modalConvenio(cv, mods) {
+  const fixo = cv?.fixo;
+  const campos = {};
+  abrirModal({
+    titulo: cv ? (fixo ? 'Valores do Particular' : `Editar ${cv.nome}`) : 'Novo convênio',
+    corpo: `<div class="pilha" style="gap:16px">
+      ${fixo ? `<p class="mudo">Particular é o padrão do sistema: não pode ser renomeado nem excluído.</p>`
+        : `<div class="campo"><label>Nome do convênio</label><input id="cv-nome" value="${esc(cv?.nome || '')}" placeholder="Ex.: Unimed"></div>`}
+      <div><div class="rotulo-secao" style="margin-bottom:8px">Valor de cada consulta</div>
+        ${mods.length ? `<div class="precos-grade">${mods.map(m => `<div class="campo"><label>${esc(m.nome)}</label><input data-mod="${m.id}" class="moeda" style="height:44px;font-size:16px"></div>`).join('')}</div>
+        <span class="ajuda">Deixe R$ 0,00 quando não houver valor fixo.</span>` : '<p class="mudo">Cadastre os tipos de consulta primeiro.</p>'}</div>
+      ${cv && !fixo ? `<p class="mudo pequeno">Renomear também atualiza os pacientes e atendimentos com este convênio.</p>` : ''}</div>`,
+    aoAbrir: m => {
+      $$('[data-mod]', m.el).forEach(i => { campos[i.dataset.mod] = campoMoeda(i, cv?.precos[mods.find(x => x.id == i.dataset.mod).nome] || 0); });
+      setTimeout(() => (fixo ? $('[data-mod]', m.el) : $('#cv-nome', m.el))?.focus(), 50);
+    },
+    botoes: [{ texto: 'Cancelar' }, {
+      texto: 'Salvar', classe: 'btn', principal: true, acao: async m => {
+        const precos = {};
+        for (const [id, c] of Object.entries(campos)) precos[id] = c.obter() || null;
+        await chamar('convenio_salvar', fixo ? cv.nome : $('#cv-nome', m.el).value, precos, cv?.id || null);
+        await recarregarListas();
+        aviso(cv ? 'Valores salvos' : 'Convênio cadastrado');
+      },
+    }],
+  });
 }
 
 function modalItemLista(tipo, item = null) {
-  const mod = tipo === 'modalidade';
   abrirModal({
-    titulo: `${item ? 'Editar' : 'Novo'} ${mod ? 'tipo de consulta' : 'convênio'}`,
+    titulo: item ? 'Renomear tipo de consulta' : 'Novo tipo de consulta',
     corpo: `<div class="pilha" style="gap:14px">
-      <div class="campo"><label>Nome</label><input id="l-nome" value="${esc(item?.nome || '')}" placeholder="${mod ? 'Ex.: Retorno' : 'Ex.: Unimed'}"></div>
-      ${mod ? `<div class="campo"><label>Valor sugerido <span class="fraco">(opcional)</span></label><input id="l-valor" class="moeda" style="font-size:17px;height:44px">
-        <span class="ajuda">Preenchido automaticamente ao escolher este tipo. Deixe R$ 0,00 para não sugerir.</span></div>` : ''}
-      ${item ? `<p class="mudo pequeno">Renomear também atualiza os atendimentos já registrados com este nome.</p>` : ''}</div>`,
-    aoAbrir: m => { if (mod) campoMoeda($('#l-valor', m.el), item?.valor_padrao || 0); },
+      <div class="campo"><label>Nome</label><input id="l-nome" value="${esc(item?.nome || '')}" placeholder="Ex.: Retorno"></div>
+      <p class="mudo pequeno">${item ? 'Renomear também atualiza os atendimentos já registrados com este nome.' : 'Depois, defina o valor deste tipo no Particular e em cada convênio.'}</p></div>`,
+    aoAbrir: m => setTimeout(() => $('#l-nome', m.el).focus(), 50),
     botoes: [{ texto: 'Cancelar' }, {
       texto: 'Salvar', classe: 'btn', principal: true, acao: async m => {
-        const v = mod ? $('#l-valor', m.el).obter() : null;
-        await chamar('lista_salvar', tipo, $('#l-nome', m.el).value, v || null, item?.id || null);
-        desenharListas((await chamar('config_obter')).listas);
+        await chamar('lista_salvar', tipo, $('#l-nome', m.el).value, null, item?.id || null);
+        await recarregarListas();
         aviso('Salvo');
       },
     }],

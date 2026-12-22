@@ -118,9 +118,11 @@ def test_atendimentos():
     hoje_ = date.today().isoformat()
     sug = ok(api.atendimento_dados(pid))["sugestao"]
     assert sug["modalidade"] == "Presencial" and sug["nf"] is True and sug["valor"] is None
-    # tipo de consulta com valor padrão
-    mod_id = ok(api.atendimento_dados())["modalidades"][0]["id"]
-    ok(api.lista_salvar("modalidade", "Presencial", 45000, mod_id))
+    # valor do Particular para o tipo de consulta
+    dd = ok(api.atendimento_dados())
+    mod_id = dd["modalidades"][0]["id"]
+    part = next(c for c in dd["convenios"] if c["nome"] == "Particular")
+    ok(api.convenio_salvar("Particular", {mod_id: 45000}, part["id"]))
     assert ok(api.atendimento_dados(pid))["sugestao"]["valor"] == 45000
     # prévia: R$ 500 no Crédito 2x com NF = taxa 28,15 + ISS 10,05
     c = ok(api.atendimento_calcular(hoje_, 50000, True, [{"forma": "Crédito 2x", "valor": 50000}]))
@@ -342,6 +344,43 @@ def test_backup_apos_alteracao():
         assert ok(api.backup_status())["nivel"] == "ok"
     finally:
         api_mod.nuvem.estado_arquivo = orig
+    api.ao_fechar()
+
+
+def test_v0211_valores_por_convenio():
+    paths.garantir_pastas()
+    api = nova_api()
+    configurar(api, tempfile.mkdtemp())
+    dd = ok(api.atendimento_dados())
+    mods = {m["nome"]: m["id"] for m in dd["modalidades"]}
+    convs = ok(api.config_obter())["listas"]["convenio"]
+    part = convs[0]
+    assert part["nome"] == "Particular" and part["fixo"] == 1
+    # Particular: não exclui, não oculta, não renomeia, não sai do topo
+    assert not api.convenio_excluir(part["id"])["ok"]
+    assert not api.lista_alternar(part["id"])["ok"]
+    assert not api.lista_salvar("convenio", "Outro nome", None, part["id"])["ok"]
+    ok(api.convenio_salvar("Qualquer", {mods["Presencial"]: 40000, mods["Online"]: 30000}, part["id"]))
+    assert ok(api.config_obter())["listas"]["convenio"][0]["nome"] == "Particular"
+    unimed = ok(api.convenio_salvar("Unimed", {mods["Presencial"]: 25000}))
+    ok(api.lista_mover(unimed, -1))
+    convs = ok(api.config_obter())["listas"]["convenio"]
+    assert convs[0]["nome"] == "Particular"
+    assert next(c for c in convs if c["nome"] == "Unimed")["precos"] == {"Presencial": 25000}
+    # paciente sem convênio -> Particular com valor do Particular
+    p1 = ok(api.paciente_salvar({"nome": "Sem Convenio"}))
+    s1 = ok(api.atendimento_dados(p1))["sugestao"]
+    assert s1["convenio"] == "Particular" and s1["valor"] == 40000
+    # paciente Unimed -> valor da Unimed
+    p2 = ok(api.paciente_salvar({"nome": "Com Unimed", "convenio": "Unimed"}))
+    s2 = ok(api.atendimento_dados(p2))["sugestao"]
+    assert s2["convenio"] == "Unimed" and s2["valor"] == 25000
+    # remover valor e excluir convênio: paciente volta para Particular
+    ok(api.convenio_salvar("Unimed", {mods["Presencial"]: None}, unimed))
+    assert ok(api.atendimento_dados(p2))["sugestao"]["valor"] is None
+    assert ok(api.convenio_pacientes("Unimed")) == 1
+    ok(api.convenio_excluir(unimed))
+    assert ok(api.paciente_obter(p2))["convenio"] == "Particular"
     api.ao_fechar()
 
 

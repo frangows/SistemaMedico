@@ -187,7 +187,7 @@ async function formAtendimento({ pacienteId = null, atendimento = null } = {}) {
             r.paciente = p; desenharPaciente();
             if (!ed) {  // aplica sugestão deste paciente
               const sg = (await chamar('atendimento_dados', p.id)).sugestao;
-              if (sg.valor != null && !valor.obter()) valor.definir(sg.valor);
+              if (sg.valor != null) valor.definir(sg.valor);
               selecionar('#at-mod', 'mod', r.modalidade = sg.modalidade);
               selecionar('#at-conv', 'conv', r.convenio = sg.convenio);
               if (sg.forma) selecionar('#at-formas', 'forma', r.forma = sg.forma);
@@ -223,16 +223,22 @@ async function formAtendimento({ pacienteId = null, atendimento = null } = {}) {
         r.vencimento = somarDias(r.data, Number(c.dataset.dias));
         $('#at-venc', el).value = r.vencimento; atualizar();
       });
+      // valor configurado para convênio × tipo de consulta
+      const aplicarPreco = () => {
+        if (ed) return;
+        const p = d.convenios.find(x => x.nome === r.convenio)?.precos?.[r.modalidade];
+        if (p != null) { valor.definir(p); ajustarDivisao(); desenharNF(); }
+        atualizar();
+      };
       $$('#at-mod .chip', el).forEach(c => c.onclick = () => {
         r.modalidade = r.modalidade === c.dataset.mod ? null : c.dataset.mod;
         selecionar('#at-mod', 'mod', r.modalidade);
-        const pad = d.modalidades.find(x => x.nome === r.modalidade)?.valor_padrao;
-        if (pad != null && !ed) { valor.definir(pad); ajustarDivisao(); }
-        atualizar();
+        aplicarPreco();
       });
       $$('#at-conv .chip', el).forEach(c => c.onclick = () => {
-        r.convenio = r.convenio === c.dataset.conv ? null : c.dataset.conv;
+        r.convenio = c.dataset.conv;  // sempre um convênio (Particular é o padrão)
         selecionar('#at-conv', 'conv', r.convenio);
+        aplicarPreco();
       });
       $('#at-data', el).onchange = e => { r.data = e.target.value; atualizar(); };
       $('#at-obs-btn', el).onclick = () => { $('#at-obs-btn', el).hidden = true; $('#at-obs-campo', el).hidden = false; $('#at-obs', el).focus(); };

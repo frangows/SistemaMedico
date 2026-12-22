@@ -13,7 +13,8 @@ import re
 import sqlite3
 from datetime import date, datetime, timedelta
 
-SCHEMA_VERSAO = 4
+SCHEMA_VERSAO = 5
+PARTICULAR = "Particular"
 
 FORMAS_PAGAMENTO = ["Dinheiro", "PIX", "Débito", "Crédito 1x", "Crédito 2x",
                     "Link Débito", "Link Crédito 1x", "Link Crédito 2x"]
@@ -97,6 +98,8 @@ class Banco:
             self._migrar_v3()
         if v < 4:
             self._migrar_v4()
+        if v < 5:
+            self._migrar_v5()
         # if v < 5: self._migrar_v5()   ← próximas etapas
         self.con.execute(f"PRAGMA user_version = {SCHEMA_VERSAO}")
         self.con.commit()
@@ -159,6 +162,25 @@ class Banco:
             self.con.execute("INSERT OR IGNORE INTO listas(tipo,nome,ordem) VALUES('modalidade',?,?)", (n, i))
         for i, n in enumerate(["Particular", "PAX"]):
             self.con.execute("INSERT OR IGNORE INTO listas(tipo,nome,ordem) VALUES('convenio',?,?)", (n, i))
+
+    def _migrar_v5(self) -> None:
+        """Particular fixo + tabela de valores por convênio e tipo de consulta."""
+        cols = {r[1] for r in self.con.execute("PRAGMA table_info(listas)")}
+        if "fixo" not in cols:
+            self.con.execute("ALTER TABLE listas ADD COLUMN fixo INTEGER NOT NULL DEFAULT 0")
+        self.con.execute("""CREATE TABLE IF NOT EXISTS precos (
+            convenio_id INTEGER NOT NULL, modalidade_id INTEGER NOT NULL, valor INTEGER NOT NULL,
+            PRIMARY KEY (convenio_id, modalidade_id))""")
+        self.con.execute("INSERT OR IGNORE INTO listas(tipo,nome,ordem) VALUES('convenio',?,-1)", (PARTICULAR,))
+        self.con.execute("UPDATE listas SET fixo=1, ativo=1 WHERE tipo='convenio' AND nome=?", (PARTICULAR,))
+        pid = self.con.execute("SELECT id FROM listas WHERE tipo='convenio' AND nome=?", (PARTICULAR,)).fetchone()[0]
+        # o valor sugerido que existia por tipo de consulta passa a ser o valor do Particular
+        self.con.execute("""INSERT OR IGNORE INTO precos(convenio_id, modalidade_id, valor)
+            SELECT ?, id, valor_padrao FROM listas WHERE tipo='modalidade' AND valor_padrao IS NOT NULL""", (pid,))
+        ids = [r[0] for r in self.con.execute(
+            "SELECT id FROM listas WHERE tipo='convenio' ORDER BY fixo DESC, ordem, nome")]
+        for ordem, iid in enumerate(ids):
+            self.con.execute("UPDATE listas SET ordem=? WHERE id=?", (ordem, iid))
 
     def _migrar_v3(self) -> None:
         """Vencimento dos valores a receber e NF emitida só no recebimento."""
@@ -432,10 +454,81 @@ class Banco:
 
     def listas(self, tipo: str, so_ativos: bool = True) -> list[dict]:
         sql = "SELECT * FROM listas WHERE tipo=?" + (" AND ativo=1" if so_ativos else "")
-        return [dict(r) for r in self.con.execute(sql + " ORDER BY ordem, nome", (tipo,))]
+        itens = [dict(r) for r in self.con.execute(sql + " ORDER BY fixo DESC, ordem, nome", (tipo,))]
+        if tipo == "convenio":
+            precos: dict[int, dict] = {}
+            for r in self.con.execute("SELECT p.convenio_id, m.nome, p.valor FROM precos p "
+                                      "JOIN listas m ON m.id = p.modalidade_id"):
+                precos.setdefault(r[0], {})[r[1]] = r[2]
+            for c in itens:
+                c["precos"] = precos.get(c["id"], {})
+        return itens
+
+    def _item(self, item_id: int) -> sqlite3.Row:
+        r = self.con.execute("SELECT * FROM listas WHERE id=?", (item_id,)).fetchone()
+        if not r:
+            raise ValueError("Item não encontrado.")
+        return r
+
+    def preco(self, convenio: str | None, modalidade: str | None) -> int | None:
+        """Valor configurado para o par convênio × tipo de consulta (None se não houver)."""
+        if not modalidade:
+            return None
+        r = self.con.execute(
+            "SELECT p.valor FROM precos p JOIN listas c ON c.id=p.convenio_id AND c.tipo='convenio' "
+            "JOIN listas m ON m.id=p.modalidade_id AND m.tipo='modalidade' WHERE c.nome=? AND m.nome=?",
+            (convenio or PARTICULAR, modalidade)).fetchone()
+        return r[0] if r else None
+
+    def salvar_convenio(self, nome: str, precos: dict, item_id: int | None = None) -> int:
+        """Cria/edita um convênio com os valores de cada tipo de consulta.
+        precos: {id_do_tipo: valor em centavos | None (sem valor)}."""
+        if item_id and self._item(item_id)["fixo"]:
+            nome = PARTICULAR  # o Particular não pode ser renomeado
+        validos = {r[0] for r in self.con.execute("SELECT id FROM listas WHERE tipo='modalidade'")}
+        limpos = {}
+        for mid, v in (precos or {}).items():
+            mid = int(mid)
+            if mid not in validos:
+                continue
+            if v in (None, "", 0):
+                limpos[mid] = None
+                continue
+            v = int(v)
+            if v < 0:
+                raise ValueError("Valor inválido.")
+            limpos[mid] = v
+        cid = self.salvar_item_lista("convenio", nome, None, item_id, _commit=False)
+        for mid, v in limpos.items():
+            if v is None:
+                self.con.execute("DELETE FROM precos WHERE convenio_id=? AND modalidade_id=?", (cid, mid))
+            else:
+                self.con.execute("INSERT INTO precos(convenio_id, modalidade_id, valor) VALUES(?,?,?) "
+                                 "ON CONFLICT(convenio_id, modalidade_id) DO UPDATE SET valor=excluded.valor",
+                                 (cid, mid, v))
+        self.con.commit()
+        self.marcar_alteracao()
+        return cid
+
+    def excluir_convenio(self, item_id: int) -> None:
+        r = self._item(item_id)
+        if r["tipo"] != "convenio":
+            raise ValueError("Item inválido.")
+        if r["fixo"]:
+            raise ValueError("O Particular não pode ser excluído.")
+        self.con.execute("DELETE FROM precos WHERE convenio_id=?", (item_id,))
+        self.con.execute("DELETE FROM listas WHERE id=?", (item_id,))
+        # pacientes com esse convênio passam a Particular; atendimentos antigos mantêm o nome
+        self.con.execute("UPDATE pacientes SET convenio=? WHERE convenio=?", (PARTICULAR, r["nome"]))
+        self.con.commit()
+        self.marcar_alteracao()
+
+    def pacientes_com_convenio(self, nome: str) -> int:
+        return self.con.execute("SELECT COUNT(*) FROM pacientes WHERE convenio=? AND excluido_em IS NULL",
+                                (nome,)).fetchone()[0]
 
     def salvar_item_lista(self, tipo: str, nome: str, valor_padrao: int | None = None,
-                          item_id: int | None = None) -> int:
+                          item_id: int | None = None, _commit: bool = True) -> int:
         if tipo not in self.TIPOS_LISTA:
             raise ValueError("Lista inválida.")
         nome = " ".join((nome or "").split())
@@ -443,6 +536,8 @@ class Banco:
             raise ValueError("Informe o nome.")
         if valor_padrao is not None and valor_padrao < 0:
             raise ValueError("Valor inválido.")
+        if item_id and self._item(item_id)["fixo"] and nome != self._item(item_id)["nome"]:
+            raise ValueError("O Particular não pode ser renomeado.")
         try:
             if item_id:
                 antigo = self.con.execute("SELECT nome FROM listas WHERE id=?", (item_id,)).fetchone()
@@ -450,6 +545,8 @@ class Banco:
                                  (nome, valor_padrao, item_id))
                 if antigo and antigo[0] != nome:  # mantém histórico coerente
                     self.con.execute(f"UPDATE atendimentos SET {tipo}=? WHERE {tipo}=?", (nome, antigo[0]))
+                    if tipo == "convenio":
+                        self.con.execute("UPDATE pacientes SET convenio=? WHERE convenio=?", (nome, antigo[0]))
             else:
                 ordem = self.con.execute("SELECT COALESCE(MAX(ordem),-1)+1 FROM listas WHERE tipo=?",
                                          (tipo,)).fetchone()[0]
@@ -458,20 +555,24 @@ class Banco:
                     (tipo, nome, valor_padrao, ordem)).lastrowid
         except sqlite3.IntegrityError:
             raise ValueError(f"“{nome}” já existe.")
-        self.con.commit()
-        self.marcar_alteracao()
+        if _commit:
+            self.con.commit()
+            self.marcar_alteracao()
         return item_id
 
     def alternar_item_lista(self, item_id: int) -> None:
+        if self._item(item_id)["fixo"]:
+            raise ValueError("O Particular não pode ser ocultado.")
         self.con.execute("UPDATE listas SET ativo = 1 - ativo WHERE id=?", (item_id,))
         self.con.commit()
 
     def mover_item_lista(self, item_id: int, delta: int) -> None:
         r = self.con.execute("SELECT tipo FROM listas WHERE id=?", (item_id,)).fetchone()
-        ids = [x["id"] for x in self.listas(r["tipo"], so_ativos=False)]
+        itens = self.listas(r["tipo"], so_ativos=False)
+        ids = [x["id"] for x in itens]
         i = ids.index(item_id)
         j = i + delta
-        if 0 <= j < len(ids):
+        if 0 <= j < len(ids) and not itens[i]["fixo"] and not itens[j]["fixo"]:
             ids[i], ids[j] = ids[j], ids[i]
             for ordem, iid in enumerate(ids):
                 self.con.execute("UPDATE listas SET ordem=? WHERE id=?", (ordem, iid))
@@ -708,28 +809,32 @@ class Banco:
         self.marcar_alteracao()
 
     def sugestao_atendimento(self, pid: int | None) -> dict:
-        """Pré-preenche com o último atendimento DESTE paciente; sem histórico,
-        usa o primeiro tipo de consulta (com seu valor sugerido) e o primeiro convênio."""
+        """Pré-preenche o atendimento: convênio do cadastro do paciente (senão o do
+        último atendimento, senão Particular), tipo do último atendimento (senão o
+        primeiro) e o valor configurado para esse convênio × tipo."""
         mods = self.listas("modalidade")
-        convs = self.listas("convenio")
+        nomes_conv = {c["nome"] for c in self.listas("convenio")}
         r = None
+        conv = None
         if pid:
             r = self.con.execute("SELECT * FROM atendimentos WHERE paciente_id=? AND excluido_em IS NULL "
                                  "ORDER BY data DESC, id DESC LIMIT 1", (pid,)).fetchone()
-        conv_cadastro = None
-        if pid:
             p = self.con.execute("SELECT convenio FROM pacientes WHERE id=?", (pid,)).fetchone()
-            conv_cadastro = p["convenio"] if p and p["convenio"] else None
+            conv = p["convenio"] if p and p["convenio"] else None
+        if not conv and r and r["convenio"] in nomes_conv:
+            conv = r["convenio"]
+        conv = conv or PARTICULAR
+        mod = (r["modalidade"] if r else None) or (mods[0]["nome"] if mods else None)
+        valor = self.preco(conv, mod)
+        if valor is None and r and r["convenio"] == conv and r["modalidade"] == mod:
+            valor = r["valor"] or None
+        forma = None
         if r:
             g = self.con.execute("SELECT forma FROM pagamentos WHERE atendimento_id=? ORDER BY id DESC LIMIT 1",
                                  (r["id"],)).fetchone()
-            return {"modalidade": r["modalidade"], "convenio": conv_cadastro or r["convenio"],
-                    "valor": r["valor"] or None, "forma": g[0] if g else None, "nf": bool(r["nf"])}
-        mod = mods[0] if mods else None
-        return {"modalidade": mod["nome"] if mod else None,
-                "convenio": conv_cadastro or (convs[0]["nome"] if convs else None),
-                "valor": mod["valor_padrao"] if mod else None, "forma": None,
-                "nf": self.get("emite_nf", "1") == "1"}
+            forma = g[0] if g else None
+        return {"modalidade": mod, "convenio": conv, "valor": valor, "forma": forma,
+                "nf": bool(r["nf"]) if r else self.get("emite_nf", "1") == "1"}
 
 class DuplicadoErro(Exception):
     def __init__(self, duplicados: list[dict]):
